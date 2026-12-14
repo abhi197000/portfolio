@@ -374,6 +374,154 @@
 .aj-output .aj-muted { color: var(--border); }
 .aj-error { color: #ffb4a8; }
 
+/* ---------- Dashboard ---------- */
+.aj-small { font-size: 0.8rem; }
+.aj-stats dd small { font-size: 1rem; color: var(--text-muted); font-weight: 500; }
+
+.aj-bar {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  overflow: hidden;
+}
+
+.aj-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.3s ease;
+}
+
+.aj-dash { margin-top: 28px; display: grid; gap: 28px; }
+
+.aj-overview {
+  padding: 24px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 28px;
+  align-items: center;
+}
+
+.aj-big {
+  font-size: 2.4rem;
+  font-weight: 700;
+  color: var(--accent);
+  line-height: 1.1;
+  margin-bottom: 12px;
+}
+
+.aj-big span { font-size: 1rem; font-weight: 500; color: var(--text-muted); }
+
+.aj-level-stats { display: flex; gap: 28px; margin-top: 14px; }
+.aj-level-stats dt { font-size: 0.78rem; color: var(--text-muted); }
+.aj-level-stats dd { font-weight: 700; font-size: 1.1rem; }
+.aj-level-stat.aj-level-beginner dd { color: var(--good); }
+.aj-level-stat.aj-level-intermediate dd { color: var(--warn); }
+.aj-level-stat.aj-level-advanced dd { color: var(--bad); }
+
+.aj-overview-actions {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  text-align: right;
+}
+
+.aj-overview-actions .btn { border: none; cursor: pointer; font: inherit; font-weight: 600; }
+.aj-done { font-weight: 700; color: var(--good); }
+.aj-link:disabled { opacity: 0.5; cursor: default; }
+
+.aj-dash-section { padding: 0; } /* globals.css pads every <section> by 88px */
+
+.aj-dash-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 12px;
+}
+
+.aj-dash-head h2 { font-size: 1.25rem; }
+
+.aj-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.aj-topic {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.aj-topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+.aj-topic.is-reading { background: none; border-style: dashed; }
+.aj-topic.is-done { border-color: var(--good); }
+.aj-topic-title { font-weight: 600; }
+.aj-topic-levels { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.aj-chip {
+  font-size: 0.7rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.aj-chip.is-locked { opacity: 0.6; }
+
+/* ---------- Assessment states ---------- */
+.aj-nav-back { display: block; margin-bottom: 14px; padding: 0; }
+.aj-pill.is-done { background: var(--good); }
+
+.aj-concept-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.aj-question-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.aj-status {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.aj-status.is-passed { color: var(--good); }
+.aj-question.is-passed { border-left: 4px solid var(--good); }
+
+.aj-verdict {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.aj-verdict p { margin-bottom: 8px; }
+.aj-verdict.is-pass { border-color: var(--good); background: rgba(31, 122, 77, 0.08); }
+.aj-verdict.is-pass strong { color: var(--good); }
+.aj-verdict.is-fail { border-color: var(--bad); background: rgba(179, 38, 30, 0.06); }
+.aj-verdict.is-fail strong { color: var(--bad); }
+.aj-verdict .aj-code { margin-top: 0; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
   .aj-layout { grid-template-columns: 220px minmax(0, 1fr); }
@@ -387,4 +535,6 @@
   .aj-layout { grid-template-columns: 1fr; }
   .aj-nav { position: static; max-height: 45vh; border-bottom: 1px solid var(--border); }
   .aj-stats { gap: 20px; }
+  .aj-overview { grid-template-columns: 1fr; }
+  .aj-overview-actions { justify-items: start; text-align: left; }
 }
