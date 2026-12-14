@@ -1,11 +1,33 @@
 // AI Engineer Journey: what has been studied so far, plus practice sets.
 // To add a day: append to LOG, add/extend a section in SECTIONS, and move the
 // topic out of UPCOMING. A concept without `practice` is shown as reading only.
-// Each practice level holds 3 questions: { title, prompt, starter, solution }.
+// Each practice level holds 3 questions: { title, prompt, starter, solution, test?, open? }.
+// A question passes when the learner's code runs, prints the same output as the
+// solution (skipped when `open`), and its `test` asserts hold. Tests run after the
+// learner's code with __source__ (their code), __output__ (what it printed) and
+// __rerun__(name=value) (re-run their code with another starting value).
+// Titles are progress keys: don't rename one that learners may have passed.
 // Backticks inside prompt/points render as inline code. Run `npm run journey:check`.
 
 // Python source is written with String.raw so "\n" stays a Python escape.
 const py = (strings, ...values) => String.raw(strings, ...values).replace(/^\n/, "");
+const all = (...tests) => tests.join("\n");
+
+// Checks shared by several questions.
+const CHECK = {
+  comment: py`assert "#" in __source__, "Add a # comment that explains it"`,
+  noSemicolons: py`assert ";" not in __source__, "One statement per line: remove the semicolons"`,
+  shortLines: py`assert max(len(line) for line in __source__.splitlines()) <= 79, "Keep every line at most 79 characters"`,
+  fourSpaces: py`
+assert "\t" not in __source__, "Indent with spaces, not tabs"
+assert all((len(l) - len(l.lstrip(" "))) % 4 == 0 for l in __source__.splitlines()), "Indent each level with exactly 4 spaces"`,
+  spacing: py`
+import re
+assert not re.search(r"\w[=+*/-]\w", __source__), "Put spaces around operators like = + - * /"
+assert not re.search(r",\S", __source__), "Put a space after each comma"`,
+  uses: (snippet, hint) => `assert ${JSON.stringify(snippet)} in __source__, ${JSON.stringify(hint)}`,
+  avoids: (snippet, hint) => `assert ${JSON.stringify(snippet)} not in __source__, ${JSON.stringify(hint)}`,
+};
 
 export const COURSE = {
   title: "Python for AI",
@@ -18,13 +40,14 @@ export const LOG = [
     date: "2026-12-14",
     text: "Started Python for AI (Datalumina): Introduction, Getting Started and Python Basics.",
   },
+  {
+    date: "2026-12-14",
+    text: "Added Control Flow (if statements, loops) and Data Structures (lists, dictionaries, tuples, sets). Every question is now a graded assessment.",
+  },
 ];
 
 // The rest of the course, in its own order.
 export const UPCOMING = [
-  "Control flow",
-  "Loops",
-  "Data structures",
   "Functions",
   "External tools & APIs",
   "Practical Python",
@@ -151,6 +174,10 @@ print("Hello, AI Engineer!")`,
 print("Name: Ada")
 print("Learning: Python for AI")
 print("Goal: become an AI engineer")`,
+              open: true,
+              test: py`
+assert len(__output__.strip().splitlines()) == 3, "Print exactly three lines"
+assert __source__.count("print(") == 3, "Use three print() calls"`,
             },
             {
               title: "print() takes many values",
@@ -159,6 +186,7 @@ print("Goal: become an AI engineer")`,
 print("Python", "for", "AI")`,
               solution: py`
 print("Python", "for", "AI", sep="-")`,
+              test: CHECK.uses("sep=", "Use the sep argument of print()"),
             },
           ],
           intermediate: [
@@ -171,6 +199,7 @@ print("done!")`,
               solution: py`
 print("Loading...", end=" ")
 print("done!")`,
+              test: CHECK.uses("end=", "Use the end argument of print()"),
             },
             {
               title: "One print, many lines",
@@ -180,6 +209,7 @@ print("done!")`,
 `,
               solution: py`
 print("=====\nAI Lab\n=====")`,
+              test: py`assert __source__.count("print(") == 1, "Use a single print() call"`,
             },
             {
               title: "Python as a calculator",
@@ -203,6 +233,7 @@ print("2 ** 10 =", 2 ** 10)`,
 # Interactive mode echoes the last expression; a script only shows what you print.
 print(2 + 2)
 print("ai engineer".upper())`,
+              test: CHECK.comment,
             },
             {
               title: "A tiny aligned receipt",
@@ -215,6 +246,7 @@ print("Bagel", "2.25")`,
 print("Item".ljust(10), "Price".rjust(8))
 print("Coffee".ljust(10), "3.50".rjust(8))
 print("Bagel".ljust(10), "2.25".rjust(8))`,
+              test: CHECK.uses(".ljust(", "Pad the names with .ljust()"),
             },
             {
               title: "Who is running this file?",
@@ -227,6 +259,7 @@ print(__name__)
 
 if __name__ == "__main__":
     print("Running as a script")`,
+              test: CHECK.uses("if __name__", 'Add an if __name__ == "__main__": block'),
             },
           ],
         },
@@ -266,6 +299,7 @@ import random
 random.seed(42)
 print(random.randint(1, 10))
 # Same seed -> same sequence of numbers, which makes experiments reproducible.`,
+              test: CHECK.uses("random.seed(42)", "Call random.seed(42) before randint"),
             },
             {
               title: "Which Python am I running?",
@@ -294,6 +328,10 @@ from math import ceil, floor
 
 print(floor(7.8))
 print(ceil(7.2))`,
+              test: all(
+                CHECK.uses("from math import", "Use from math import ..."),
+                CHECK.avoids("math.", "Call floor() and ceil() without the math. prefix"),
+              ),
             },
             {
               title: "Import with an alias",
@@ -307,6 +345,7 @@ import statistics as stats
 scores = [3, 7, 7, 19]
 print(stats.mean(scores))
 print(stats.median(scores))`,
+              test: CHECK.uses("import statistics as stats", "Import statistics as stats"),
             },
             {
               title: "Am I in a virtual environment?",
@@ -456,6 +495,9 @@ user_name = "Ada"
 total_score = 95
 is_active = True
 print(user_name, total_score, is_active)`,
+              test: py`
+for old in ("UserName", "totalScore", "IsActive"):
+    assert old not in __source__, f"Rename {old} to snake_case"`,
             },
             {
               title: "Keep lines under 79 characters",
@@ -469,6 +511,7 @@ message = (
     "and it is case-sensitive everywhere."
 )
 print(message)`,
+              test: CHECK.shortLines,
             },
           ],
           advanced: [
@@ -494,6 +537,7 @@ if temperature > 25:
 print("Check the forecast")
 if temperature < 20:
     print("Bring a jacket")`,
+              test: CHECK.comment,
             },
             {
               title: "One statement per line",
@@ -509,6 +553,10 @@ print(total)
 if total > 10:
     print("Big")
     print("Number")`,
+              test: all(
+                CHECK.noSemicolons,
+                py`assert all(l.rstrip().endswith(":") for l in __source__.splitlines() if l.strip().startswith("if ")), "Put the if body on its own indented lines"`,
+              ),
             },
             {
               title: "Reserved words",
@@ -523,6 +571,7 @@ print(len(keyword.kwlist))
 print(keyword.iskeyword("class"))
 print(keyword.iskeyword("klass"))
 print(keyword.iskeyword("print"))  # False: print is a built-in function, not a keyword`,
+              test: CHECK.comment,
             },
           ],
         },
@@ -676,6 +725,7 @@ print(x,y,x*y)`,
 x = 5 + 3 * 2
 y = x - 1
 print(x, y, x * y)`,
+              test: CHECK.spacing,
             },
             {
               title: "Four spaces",
@@ -690,6 +740,7 @@ is_raining = True
 if is_raining:
     print("Take an umbrella")
     print("Wear boots")`,
+              test: CHECK.fourSpaces,
             },
             {
               title: "Names that explain themselves",
@@ -704,6 +755,9 @@ distance_km = 120
 hours = 3
 speed_kmh = distance_km / hours
 print(speed_kmh)`,
+              test: py`
+import re
+assert not re.search(r"^[abc]\s*=", __source__, re.M), "Give a, b and c descriptive names"`,
             },
           ],
           intermediate: [
@@ -719,6 +773,7 @@ print(
     "Profit:", 1250 - 830,
     "Margin:", (1250 - 830) / 1250,
 )`,
+              test: CHECK.shortLines,
             },
             {
               title: "Unpack the one-liner",
@@ -730,6 +785,7 @@ a = 1
 b = 2
 c = a + b
 print("Sum:", c)`,
+              test: all(CHECK.noSemicolons, CHECK.spacing),
             },
             {
               title: "Constants in CAPS",
@@ -745,6 +801,10 @@ MAX_ITEMS = 50
 
 price = 200
 print(price * TAX_RATE, MAX_ITEMS)`,
+              test: all(
+                CHECK.uses("TAX_RATE", "Rename taxrate to the constant TAX_RATE"),
+                CHECK.uses("MAX_ITEMS", "Rename maxitems to the constant MAX_ITEMS"),
+              ),
             },
           ],
           advanced: [
@@ -778,6 +838,7 @@ DISCOUNT = 0.1
 price = 19.99
 final = price * (1 - DISCOUNT)
 print(math.floor(final))`,
+              test: py`assert __source__.lstrip().startswith("import"), "Put the import on the first line"`,
             },
             {
               title: "Full clean-up",
@@ -796,6 +857,15 @@ if qty > 2:
         "discount is",
         total,
     )`,
+              test: all(
+                CHECK.noSemicolons,
+                CHECK.shortLines,
+                CHECK.fourSpaces,
+                CHECK.spacing,
+                py`
+for old in ("ItemPrice", "Qty", "Total"):
+    assert old not in __source__, f"Rename {old} to snake_case"`,
+              ),
             },
           ],
         },
@@ -822,6 +892,12 @@ name = "Alice"
 age = 25
 is_student = True
 print(name, age, is_student)`,
+              open: true,
+              test: py`
+assert isinstance(name, str), "name should hold text"
+assert isinstance(age, int) and not isinstance(age, bool), "age should hold a whole number"
+assert isinstance(is_student, bool), "is_student should be True or False"
+assert len(__output__.strip().splitlines()) == 1, "Print all three on one line"`,
             },
             {
               title: "Update a score",
@@ -861,6 +937,7 @@ a = 1
 b = 2
 a, b = b, a
 print("a =", a, "b =", b)`,
+              test: CHECK.uses("a, b = b, a", "Swap in one line with a, b = b, a"),
             },
             {
               title: "Assign many at once",
@@ -872,6 +949,10 @@ print("a =", a, "b =", b)`,
 x, y, z = 1, 2, 3
 wins = losses = 0
 print(x, y, z, wins, losses)`,
+              test: py`
+import re
+assert re.search(r"x\s*,\s*y\s*,\s*z\s*=", __source__), "Assign x, y, z in one line"
+assert re.search(r"\w+\s*=\s*\w+\s*=\s*0", __source__), "Set wins and losses with one chained assignment"`,
             },
             {
               title: "Running total",
@@ -910,6 +991,7 @@ x = x + 1
 print("x:", x)
 print("y:", y)
 print(id(x) == id(y))`,
+              test: CHECK.comment,
             },
             {
               title: "Dynamic typing",
@@ -1125,6 +1207,7 @@ steps += 1000
 steps += 1000
 steps += 1000
 print(steps)`,
+              test: CHECK.uses("+=", "Add to steps with +="),
             },
           ],
           intermediate: [
@@ -1139,6 +1222,7 @@ total_minutes = 137
 hours = total_minutes // 60
 minutes = total_minutes % 60
 print(hours, "h", minutes, "min")`,
+              test: all(CHECK.uses("//", "Use // for the hours"), CHECK.uses("%", "Use % for the minutes")),
             },
             {
               title: "Can they enter?",
@@ -1154,6 +1238,10 @@ has_ticket = True
 is_banned = False
 can_enter = age >= 18 and has_ticket and not is_banned
 print(can_enter)`,
+              test: py`
+assert "not" in __source__ and "and" in __source__, "Combine the conditions with and / not"
+assert __rerun__(is_banned=True) == "False", "A banned guest must not get in"
+assert __rerun__(age=16) == "False", "A 16-year-old must not get in"`,
             },
             {
               title: "Precedence puzzle",
@@ -1171,7 +1259,7 @@ print((-2) ** 2)       # 4`,
           advanced: [
             {
               title: "Leap year in one expression",
-              prompt: "A year is a leap year if it is divisible by 4 but not by 100, unless it is divisible by 400. Write one boolean expression with `%`, `and` and `or` and print it. Check 1900 → False, 2000 → True, 2024 → True.",
+              prompt: "A year is a leap year if it is divisible by 4 but not by 100, unless it is divisible by 400. Store one boolean expression with `%`, `and` and `or` in `is_leap` and print `year, is_leap`. The check also tries 1900 (False) and 2000 (True).",
               starter: py`
 year = 2024
 `,
@@ -1179,6 +1267,9 @@ year = 2024
 year = 2024
 is_leap = (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
 print(year, is_leap)`,
+              test: py`
+assert __rerun__(year=1900) == "1900 False", "1900 is not a leap year (divisible by 100)"
+assert __rerun__(year=2000) == "2000 True", "2000 is a leap year (divisible by 400)"`,
             },
             {
               title: "Chains and short-circuits",
@@ -1234,6 +1325,7 @@ age = 36
 name = "Ada"
 age = 36
 print(f"Hi {name}, you are {age} years old.")`,
+              test: py`assert 'f"' in __source__ or "f'" in __source__, "Use an f-string"`,
             },
             {
               title: "Change the case",
@@ -1349,6 +1441,941 @@ filename = raw.strip().lower().replace(" ", "_")
 print(filename)
 print(filename.endswith(".py"))
 print(filename.count("_"))`,
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "control-flow",
+    title: "Control Flow",
+    concepts: [
+      {
+        id: "control-flow-intro",
+        title: "Why control flow?",
+        points: [
+          "Programs need to make decisions: run a block only when a condition is True, or repeat it.",
+          "Builds on variables, comparison operators and booleans from Python Basics.",
+        ],
+      },
+      {
+        id: "if-statements",
+        title: "If statements",
+        points: [
+          "`if condition:` followed by an indented block. `else:` runs when the condition is False.",
+          "`elif` chains: Python runs only the first True branch, so the order matters.",
+          "Combine conditions with `and`, `or` and `not`, and nest `if` blocks inside each other.",
+          "Common mistakes: forgetting the colon, `=` instead of `==`, and wrong indentation.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Adult or minor",
+              prompt: "Print `Adult` when `age` is 18 or more, otherwise `Minor`. The check also tries other ages.",
+              starter: py`
+age = 20
+# Print "Adult" if age is 18 or more, otherwise "Minor"
+`,
+              solution: py`
+age = 20
+if age >= 18:
+    print("Adult")
+else:
+    print("Minor")`,
+              test: py`
+assert __rerun__(age=15) == "Minor", "With age = 15 it should print Minor"
+assert __rerun__(age=18) == "Adult", "With age = 18 it should print Adult"`,
+            },
+            {
+              title: "Even or odd",
+              prompt: "Print `7 is odd` for `n = 7`, or `8 is even` when `n` is even. Use `%` and `if`/`else`. The check also tries other numbers.",
+              starter: py`
+n = 7
+`,
+              solution: py`
+n = 7
+if n % 2 == 0:
+    print(f"{n} is even")
+else:
+    print(f"{n} is odd")`,
+              test: py`
+assert __rerun__(n=10) == "10 is even", "With n = 10 it should print 10 is even"
+assert __rerun__(n=3) == "3 is odd", "With n = 3 it should print 3 is odd"`,
+            },
+            {
+              title: "Fix the password check",
+              prompt: "This has the two classic `if` mistakes. Fix them so the right password prints `Access granted`. The check also tries a wrong one.",
+              starter: py`
+password = "python123"
+if password = "python123":
+    print("Access granted")
+else
+    print("Access denied")`,
+              solution: py`
+password = "python123"
+if password == "python123":
+    print("Access granted")
+else:
+    print("Access denied")`,
+              test: py`assert __rerun__(password="wrong") == "Access denied", "A wrong password must print Access denied"`,
+            },
+          ],
+          intermediate: [
+            {
+              title: "Grade calculator",
+              prompt: "Print `Grade: A` for 90+, `B` for 80+, `C` for 70+, `D` for 60+, otherwise `F`, using an `if`/`elif`/`else` chain. The check tries several scores, including the boundaries.",
+              starter: py`
+score = 85
+`,
+              solution: py`
+score = 85
+if score >= 90:
+    grade = "A"
+elif score >= 80:
+    grade = "B"
+elif score >= 70:
+    grade = "C"
+elif score >= 60:
+    grade = "D"
+else:
+    grade = "F"
+print(f"Grade: {grade}")`,
+              test: py`
+for score, grade in [(95, "A"), (90, "A"), (70, "C"), (60, "D"), (59, "F")]:
+    assert __rerun__(score=score) == f"Grade: {grade}", f"A score of {score} should print Grade: {grade}"`,
+            },
+            {
+              title: "Order matters",
+              prompt: "This prints `Mild` for 35°. Python runs the first true branch, so reorder the conditions: above 30 → `Hot`, above 15 → `Mild`, otherwise `Cold`.",
+              starter: py`
+temperature = 35
+if temperature > 15:
+    print("Mild")
+elif temperature > 30:
+    print("Hot")
+else:
+    print("Cold")`,
+              solution: py`
+temperature = 35
+if temperature > 30:
+    print("Hot")
+elif temperature > 15:
+    print("Mild")
+else:
+    print("Cold")`,
+              test: py`
+assert __rerun__(temperature=20) == "Mild", "20° should print Mild"
+assert __rerun__(temperature=5) == "Cold", "5° should print Cold"`,
+            },
+            {
+              title: "Free shipping",
+              prompt: "Orders ship free when `cart_total` is 50 or more, or when the customer `is_member`. Print `Free shipping` or `Shipping: $5`. The check tries other carts.",
+              starter: py`
+cart_total = 45
+is_member = True
+`,
+              solution: py`
+cart_total = 45
+is_member = True
+if cart_total >= 50 or is_member:
+    print("Free shipping")
+else:
+    print("Shipping: $5")`,
+              test: py`
+assert __rerun__(is_member=False) == "Shipping: $5", "A $45 cart without membership pays shipping"
+assert __rerun__(cart_total=60, is_member=False) == "Free shipping", "A $60 cart ships free"`,
+            },
+          ],
+          advanced: [
+            {
+              title: "Nested ticket pricing",
+              prompt: "Under 12 → `Child ticket: $5`. 65 and over → `Senior ticket: $6`. Everyone else gets `Student ticket: $8` if `is_student`, otherwise `Adult ticket: $12`. Use a nested `if` for the student check.",
+              starter: py`
+age = 20
+is_student = True
+`,
+              solution: py`
+age = 20
+is_student = True
+if age < 12:
+    print("Child ticket: $5")
+elif age >= 65:
+    print("Senior ticket: $6")
+else:
+    if is_student:
+        print("Student ticket: $8")
+    else:
+        print("Adult ticket: $12")`,
+              test: py`
+cases = [(8, False, "Child ticket: $5"), (70, True, "Senior ticket: $6"), (30, False, "Adult ticket: $12")]
+for age, student, expected in cases:
+    assert __rerun__(age=age, is_student=student) == expected, f"age={age}, is_student={student} should print {expected}"`,
+            },
+            {
+              title: "Validate a username",
+              prompt: "Print `Valid` for a good username, otherwise the first rule it breaks, in this order: `Too short` (under 3 characters), `Too long` (over 12), `No spaces allowed`, `Can't start with a digit`.",
+              starter: py`
+username = "ada_l"
+`,
+              solution: py`
+username = "ada_l"
+if len(username) < 3:
+    print("Too short")
+elif len(username) > 12:
+    print("Too long")
+elif " " in username:
+    print("No spaces allowed")
+elif username[0].isdigit():
+    print("Can't start with a digit")
+else:
+    print("Valid")`,
+              test: py`
+cases = {"ab": "Too short", "a" * 13: "Too long", "ada l": "No spaces allowed", "1ada": "Can't start with a digit", "grace_h": "Valid"}
+for name, expected in cases.items():
+    assert __rerun__(username=name) == expected, f"{name!r} should print {expected}"`,
+            },
+            {
+              title: "One-line conditional",
+              prompt: "Replace the four-line `if`/`else` with a one-line conditional expression (`value_if_true if condition else value_if_false`). Same output.",
+              starter: py`
+score = 72
+if score >= 50:
+    label = "pass"
+else:
+    label = "fail"
+print(label)`,
+              solution: py`
+score = 72
+label = "pass" if score >= 50 else "fail"
+print(label)`,
+              test: py`
+assert "else:" not in __source__, "Use a one-line conditional expression, not an if/else block"
+assert __rerun__(score=30) == "fail", "A score of 30 should print fail"`,
+            },
+          ],
+        },
+      },
+      {
+        id: "loops",
+        title: "Loops",
+        points: [
+          "`for` repeats over a sequence: `range(5)` is 0 to 4, `range(1, 6)` is 1 to 5, `range(0, 10, 2)` steps by 2.",
+          "A `for` loop can walk through a string one character at a time, or through a list.",
+          "`while` repeats as long as a condition is True. Update the counter or it never stops (this playground stops a run after 5 seconds).",
+          "Common mistakes: forgetting the colon, wrong indentation, and off-by-one ranges.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Count to five",
+              prompt: "Print 1 to 5, one per line, using a `for` loop and `range()`.",
+              starter: py`
+# Print 1 to 5 with a for loop
+`,
+              solution: py`
+for i in range(1, 6):
+    print(i)`,
+              test: all(CHECK.uses("for ", "Use a for loop"), CHECK.uses("range(", "Use range()")),
+            },
+            {
+              title: "Spell it out",
+              prompt: "Print each letter of `word` on its own line with a `for` loop. The check tries another word.",
+              starter: py`
+word = "Python"
+`,
+              solution: py`
+word = "Python"
+for letter in word:
+    print(letter)`,
+              test: py`assert __rerun__(word="AI") == "A\nI", "It should work for any word"`,
+            },
+            {
+              title: "Countdown",
+              prompt: "Use a `while` loop to print 5, 4, 3, 2, 1, then `Liftoff!`.",
+              starter: py`
+count = 5
+`,
+              solution: py`
+count = 5
+while count > 0:
+    print(count)
+    count = count - 1
+print("Liftoff!")`,
+              test: CHECK.uses("while ", "Use a while loop"),
+            },
+          ],
+          intermediate: [
+            {
+              title: "Sum with a loop",
+              prompt: "Add up the numbers 1 to 100 with a `for` loop and a running `total` (no `sum()`), then print it. Expected: `5050`.",
+              starter: py`
+total = 0
+`,
+              solution: py`
+total = 0
+for n in range(1, 101):
+    total += n
+print(total)`,
+              test: all(CHECK.uses("for ", "Use a for loop"), CHECK.avoids("sum(", "Build the total yourself instead of using sum()")),
+            },
+            {
+              title: "Step through a range",
+              prompt: "Print the even numbers from 0 to 20 (inclusive), one per line, using `range()` with a step instead of an `if`.",
+              starter: py`
+# range(start, stop, step)
+`,
+              solution: py`
+for n in range(0, 21, 2):
+    print(n)`,
+              test: py`
+import re
+assert "if " not in __source__, "Use range's step argument instead of an if"
+assert re.search(r"range\([^)]*,[^)]*,", __source__), "Give range() a start, a stop and a step"`,
+            },
+            {
+              title: "Times table",
+              prompt: "Print the times table for `n` from 1 to 10, as `7 x 1 = 7` up to `7 x 10 = 70`. The check tries another `n`.",
+              starter: py`
+n = 7
+`,
+              solution: py`
+n = 7
+for i in range(1, 11):
+    print(f"{n} x {i} = {n * i}")`,
+              test: py`
+lines = __rerun__(n=3).splitlines()
+assert len(lines) == 10 and lines[0] == "3 x 1 = 3" and lines[-1] == "3 x 10 = 30", "With n = 3 it should print 3 x 1 = 3 to 3 x 10 = 30"`,
+            },
+          ],
+          advanced: [
+            {
+              title: "Fix the infinite loop",
+              prompt: "Run it: the loop never ends, so the playground stops it after 5 seconds. Fix it so it prints 1 to 5.",
+              starter: py`
+count = 1
+while count <= 5:
+    print(count)`,
+              solution: py`
+count = 1
+while count <= 5:
+    print(count)
+    count += 1`,
+            },
+            {
+              title: "Off by one",
+              prompt: "This should print the squares of 1 through 10 (the last line is `100`), but it stops one short. Fix the range.",
+              starter: py`
+for n in range(1, 10):
+    print(n * n)`,
+              solution: py`
+for n in range(1, 11):
+    print(n * n)`,
+            },
+            {
+              title: "Stop early with break",
+              prompt: "Use a loop and `break` to print the first number above 100 that is divisible by both 5 and 7.",
+              starter: py`
+# Count up from 101 and stop at the first match
+`,
+              solution: py`
+n = 101
+while True:
+    if n % 5 == 0 and n % 7 == 0:
+        print(n)
+        break
+    n += 1`,
+              test: CHECK.uses("break", "Stop the loop with break"),
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "data-structures",
+    title: "Data Structures",
+    concepts: [
+      {
+        id: "choosing-data-structures",
+        title: "Choosing a data structure",
+        points: [
+          "List: an ordered collection you can change, such as tasks or scores.",
+          "Dictionary: look values up by key, such as a user profile or model settings.",
+          "Tuple: a fixed record that shouldn't change, such as coordinates.",
+          "Set: unique items with fast membership checks, such as tags. Lists and tuples are indexed from 0.",
+        ],
+      },
+      {
+        id: "lists",
+        title: "Lists",
+        points: [
+          "Create with `[]`; items can be any type. Index from 0, use negative indexes from the end, and slice with `[start:stop]`.",
+          "Change them with `append()`, `insert()`, `remove()`, `pop()`, `del`, `sort()` and `reverse()`.",
+          "Inspect them with `len()`, `count()`, `index()`, and `in` for membership.",
+          "Common mistakes: `IndexError`, changing a list while looping over it, and `b = a` sharing one list (use `.copy()`).",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Make and read a list",
+              prompt: "Print the first item of `tools`, the last item (with a negative index), and how many items it has.",
+              starter: py`
+tools = ["python", "git", "vs code"]
+`,
+              solution: py`
+tools = ["python", "git", "vs code"]
+print(tools[0])
+print(tools[-1])
+print(len(tools))`,
+              test: CHECK.uses("[-1]", "Use a negative index for the last item"),
+            },
+            {
+              title: "Add and remove",
+              prompt: "Append `cherry`, insert `mango` at the start, remove `banana`, then print `fruits`. Expected: `['mango', 'apple', 'cherry']`.",
+              starter: py`
+fruits = ["apple", "banana"]
+`,
+              solution: py`
+fruits = ["apple", "banana"]
+fruits.append("cherry")
+fruits.insert(0, "mango")
+fruits.remove("banana")
+print(fruits)`,
+              test: all(
+                CHECK.uses(".append(", "Use append()"),
+                CHECK.uses(".insert(", "Use insert()"),
+                CHECK.uses(".remove(", "Use remove()"),
+              ),
+            },
+            {
+              title: "Is it in the list?",
+              prompt: "Print whether `claude` is in `models`, then whether `llama` is.",
+              starter: py`
+models = ["gpt-4o", "claude", "gemini"]
+`,
+              solution: py`
+models = ["gpt-4o", "claude", "gemini"]
+print("claude" in models)
+print("llama" in models)`,
+              test: CHECK.uses(" in models", "Use the in operator"),
+            },
+          ],
+          intermediate: [
+            {
+              title: "Slicing",
+              prompt: "Using slices only, print the first three items of `nums`, the last two, and every second item.",
+              starter: py`
+nums = [10, 20, 30, 40, 50, 60]
+`,
+              solution: py`
+nums = [10, 20, 30, 40, 50, 60]
+print(nums[:3])
+print(nums[-2:])
+print(nums[::2])`,
+              test: CHECK.uses("::2", "Use a step slice such as [::2] for every second item"),
+            },
+            {
+              title: "Sort and summarize",
+              prompt: "For `scores`, print: the scores sorted low to high, the highest, the lowest, the average (`sum / len`), and how many times 95 appears.",
+              starter: py`
+scores = [72, 95, 88, 61, 95]
+`,
+              solution: py`
+scores = [72, 95, 88, 61, 95]
+print(sorted(scores))
+print(max(scores))
+print(min(scores))
+print(sum(scores) / len(scores))
+print(scores.count(95))`,
+            },
+            {
+              title: "Loop and collect",
+              prompt: "Build `long_words` from the words longer than 2 letters, in upper case, with a `for` loop and `append()`. Expected: `['PYTHON', 'DATA']`.",
+              starter: py`
+words = ["ai", "python", "ml", "data"]
+long_words = []
+`,
+              solution: py`
+words = ["ai", "python", "ml", "data"]
+long_words = []
+for word in words:
+    if len(word) > 2:
+        long_words.append(word.upper())
+print(long_words)`,
+              test: CHECK.uses(".append(", "Collect the words with append()"),
+            },
+          ],
+          advanced: [
+            {
+              title: "The shared-list trap",
+              prompt: "`backup = original` doesn't copy anything: both names point at one list. Fix it so appending to `backup` leaves `original` as `[1, 2, 3]`.",
+              starter: py`
+original = [1, 2, 3]
+backup = original
+backup.append(4)
+print("original:", original)
+print("backup:", backup)`,
+              solution: py`
+original = [1, 2, 3]
+backup = original.copy()
+backup.append(4)
+print("original:", original)
+print("backup:", backup)`,
+            },
+            {
+              title: "List comprehension",
+              prompt: "Rewrite the loop as one list comprehension. Same output: `[4, 16, 36, 64, 100]`.",
+              starter: py`
+squares = []
+for n in range(1, 11):
+    if n % 2 == 0:
+        squares.append(n * n)
+print(squares)`,
+              solution: py`
+squares = [n * n for n in range(1, 11) if n % 2 == 0]
+print(squares)`,
+              test: CHECK.avoids(".append(", "Use a list comprehension instead of append()"),
+            },
+            {
+              title: "Removing while looping",
+              prompt: "This should keep only the odd numbers (`[1, 3, 5]`), but removing items from the list you're looping over skips some. Fix it by building a new list.",
+              starter: py`
+nums = [1, 2, 2, 3, 4, 4, 5]
+for n in nums:
+    if n % 2 == 0:
+        nums.remove(n)
+print(nums)`,
+              solution: py`
+nums = [1, 2, 2, 3, 4, 4, 5]
+nums = [n for n in nums if n % 2 != 0]
+print(nums)`,
+            },
+          ],
+        },
+      },
+      {
+        id: "dictionaries",
+        title: "Dictionaries",
+        points: [
+          "Key → value pairs: `{\"name\": \"Ada\", \"age\": 36}` or `dict(math=95)`. Values can be anything, even other dictionaries.",
+          "Read with `d[\"key\"]` (a `KeyError` if it's missing) or `d.get(\"key\", default)`.",
+          "Change with `d[\"key\"] = value`, `update()`, `pop()`, `del` and `clear()`. Check for a key with `in`.",
+          "Loop with `keys()`, `values()` and `items()`. Keys must be unchangeable: a list can't be a key.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Build a profile",
+              prompt: "Create a dictionary `person` with `name` Ada, `role` engineer and `years` 5. Then print `Ada has 5 years of experience`, reading the values from `person`.",
+              starter: py`
+# person = {...}
+`,
+              solution: py`
+person = {"name": "Ada", "role": "engineer", "years": 5}
+print(f"{person['name']} has {person['years']} years of experience")`,
+              test: py`assert isinstance(person, dict) and person.get("years") == 5, "Store the details in a dictionary called person"`,
+            },
+            {
+              title: "Update and add",
+              prompt: "Lower `temperature` to 0.2, add `max_tokens` set to 500, then print `config`.",
+              starter: py`
+config = {"model": "gpt-4o", "temperature": 0.7}
+`,
+              solution: py`
+config = {"model": "gpt-4o", "temperature": 0.7}
+config["temperature"] = 0.2
+config["max_tokens"] = 500
+print(config)`,
+            },
+            {
+              title: "Safe lookup",
+              prompt: "`prices[\"cherry\"]` raises `KeyError`. Use `.get()` with a default of 0 so the code prints `1.2` and `0`.",
+              starter: py`
+prices = {"apple": 1.2, "banana": 0.5}
+print(prices["apple"])
+print(prices["cherry"])`,
+              solution: py`
+prices = {"apple": 1.2, "banana": 0.5}
+print(prices.get("apple"))
+print(prices.get("cherry", 0))`,
+              test: CHECK.uses(".get(", "Use .get() with a default"),
+            },
+          ],
+          intermediate: [
+            {
+              title: "Loop over items",
+              prompt: "Loop over `stock.items()` and print each line as `shirts: 12`, adding ` (out of stock)` when the quantity is 0.",
+              starter: py`
+stock = {"shirts": 12, "jeans": 0, "hats": 5}
+`,
+              solution: py`
+stock = {"shirts": 12, "jeans": 0, "hats": 5}
+for item, qty in stock.items():
+    if qty == 0:
+        print(f"{item}: {qty} (out of stock)")
+    else:
+        print(f"{item}: {qty}")`,
+              test: CHECK.uses(".items()", "Loop over stock.items()"),
+            },
+            {
+              title: "Count words",
+              prompt: "Count how often each word appears in `text` using the `counts` dictionary (`text.split()` gives the words, and `counts.get(word, 0)` helps), then print `counts`.",
+              starter: py`
+text = "the cat and the hat and the bat"
+counts = {}
+`,
+              solution: py`
+text = "the cat and the hat and the bat"
+counts = {}
+for word in text.split():
+    counts[word] = counts.get(word, 0) + 1
+print(counts)`,
+            },
+            {
+              title: "Nested data",
+              prompt: "From `user`, print the city, the second skill, and how many skills there are.",
+              starter: py`
+user = {
+    "name": "Ada",
+    "address": {"city": "London", "zip": "N1"},
+    "skills": ["python", "sql"],
+}
+`,
+              solution: py`
+user = {
+    "name": "Ada",
+    "address": {"city": "London", "zip": "N1"},
+    "skills": ["python", "sql"],
+}
+print(user["address"]["city"])
+print(user["skills"][1])
+print(len(user["skills"]))`,
+              test: py`assert __source__.count("user[") >= 3, "Read each value from user with [...]"`,
+            },
+          ],
+          advanced: [
+            {
+              title: "Merge settings safely",
+              prompt: "Build `merged`: `defaults` with `overrides` applied, without changing `defaults`. Print `merged`, then `defaults`.",
+              starter: py`
+defaults = {"model": "gpt-4o-mini", "temperature": 0.7, "stream": False}
+overrides = {"temperature": 0.2, "stream": True}
+`,
+              solution: py`
+defaults = {"model": "gpt-4o-mini", "temperature": 0.7, "stream": False}
+overrides = {"temperature": 0.2, "stream": True}
+merged = defaults.copy()
+merged.update(overrides)
+print(merged)
+print(defaults)`,
+            },
+            {
+              title: "Invert a dictionary",
+              prompt: "Build `names_to_codes` (country name → code) from `codes`, then print `names_to_codes[\"India\"]` and the whole dictionary.",
+              starter: py`
+codes = {"US": "United States", "IN": "India", "GB": "United Kingdom"}
+`,
+              solution: py`
+codes = {"US": "United States", "IN": "India", "GB": "United Kingdom"}
+names_to_codes = {}
+for code, name in codes.items():
+    names_to_codes[name] = code
+print(names_to_codes["India"])
+print(names_to_codes)`,
+            },
+            {
+              title: "Group by first letter",
+              prompt: "Group `names` into a dictionary of lists keyed by first letter, then print it. Expected: `{'a': ['ada', 'alan'], 'g': ['grace', 'guido'], 'l': ['linus']}`.",
+              starter: py`
+names = ["ada", "alan", "grace", "guido", "linus"]
+`,
+              solution: py`
+names = ["ada", "alan", "grace", "guido", "linus"]
+groups = {}
+for name in names:
+    first = name[0]
+    if first not in groups:
+        groups[first] = []
+    groups[first].append(name)
+print(groups)`,
+            },
+          ],
+        },
+      },
+      {
+        id: "tuples",
+        title: "Tuples",
+        points: [
+          "Ordered and unchangeable: `point = (3, 4)`. A one-item tuple needs a comma: `(42,)`.",
+          "Index and slice them like lists, but changing an item raises `TypeError`.",
+          "Unpacking: `x, y = point`, and the swap `a, b = b, a`.",
+          "To change one, convert it to a list and back.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Create and read",
+              prompt: "Print the red value (first), the blue value (last) and the length of `rgb`.",
+              starter: py`
+rgb = (255, 128, 0)
+`,
+              solution: py`
+rgb = (255, 128, 0)
+print(rgb[0])
+print(rgb[-1])
+print(len(rgb))`,
+            },
+            {
+              title: "The one-item trap",
+              prompt: "This prints `<class 'int'>`: parentheses alone don't make a tuple. Fix it so `single` is a one-item tuple.",
+              starter: py`
+single = (42)
+print(type(single))`,
+              solution: py`
+single = (42,)
+print(type(single))`,
+            },
+            {
+              title: "Unpack a tuple",
+              prompt: "Unpack `point` into `x` and `y` in one line, then print `x=3, y=4`.",
+              starter: py`
+point = (3, 4)
+`,
+              solution: py`
+point = (3, 4)
+x, y = point
+print(f"x={x}, y={y}")`,
+              test: py`
+import re
+assert re.search(r"\w+\s*,\s*\w+\s*=\s*point", __source__), "Unpack with x, y = point"`,
+            },
+          ],
+          intermediate: [
+            {
+              title: "Tuples can't change",
+              prompt: "This raises `TypeError` because tuples are immutable. Change the width to 2560 by converting to a list and back, so it prints `(2560, 1080)`.",
+              starter: py`
+dims = (1920, 1080)
+dims[0] = 2560
+print(dims)`,
+              solution: py`
+dims = (1920, 1080)
+temp = list(dims)
+temp[0] = 2560
+dims = tuple(temp)
+print(dims)`,
+              test: all(
+                CHECK.uses("list(", "Convert the tuple to a list first"),
+                py`assert isinstance(dims, tuple), "dims should end up as a tuple again"`,
+              ),
+            },
+            {
+              title: "Loop over pairs",
+              prompt: "Each item in `scores` is a `(name, score)` tuple. Unpack both in the `for` line and print `Ada scored 95`, one per line.",
+              starter: py`
+scores = [("Ada", 95), ("Alan", 88), ("Grace", 91)]
+`,
+              solution: py`
+scores = [("Ada", 95), ("Alan", 88), ("Grace", 91)]
+for name, score in scores:
+    print(f"{name} scored {score}")`,
+              test: py`
+import re
+assert re.search(r"for\s+\w+\s*,\s*\w+\s+in", __source__), "Unpack in the loop: for name, score in scores"`,
+            },
+            {
+              title: "Count and index",
+              prompt: "With tuple methods, print how many `yes` votes there are and the position of the first `no`.",
+              starter: py`
+votes = ("yes", "no", "yes", "yes", "no")
+`,
+              solution: py`
+votes = ("yes", "no", "yes", "yes", "no")
+print(votes.count("yes"))
+print(votes.index("no"))`,
+              test: all(CHECK.uses(".count(", "Use count()"), CHECK.uses(".index(", "Use index()")),
+            },
+          ],
+          advanced: [
+            {
+              title: "Tuples as dictionary keys",
+              prompt: "Tuples can be dictionary keys because they never change. Print the value at `(2, 3)` and whether `(1, 1)` is in `grid`, and add a comment on why a list couldn't be a key.",
+              starter: py`
+grid = {(0, 0): "start", (2, 3): "treasure"}
+`,
+              solution: py`
+grid = {(0, 0): "start", (2, 3): "treasure"}
+print(grid[(2, 3)])
+print((1, 1) in grid)
+# Keys must never change; a list can change, so it can't be a key.`,
+              test: CHECK.comment,
+            },
+            {
+              title: "Rotate three values",
+              prompt: "In one line, rotate the values so `a, b, c` become `2 3 1`.",
+              starter: py`
+a, b, c = 1, 2, 3
+# rotate here
+print(a, b, c)`,
+              solution: py`
+a, b, c = 1, 2, 3
+a, b, c = b, c, a
+print(a, b, c)`,
+              test: py`assert __source__.count("=") == 2, "Rotate with a single tuple assignment, no temporary variables"`,
+            },
+            {
+              title: "Star unpacking",
+              prompt: "Split `scores` with `first, *middle, last = scores` and print each part. The `*` collects the rest into a list.",
+              starter: py`
+scores = (99, 87, 75, 60, 42)
+`,
+              solution: py`
+scores = (99, 87, 75, 60, 42)
+first, *middle, last = scores
+print(first)
+print(middle)
+print(last)`,
+              test: CHECK.uses("*", "Use * to collect the middle values"),
+            },
+          ],
+        },
+      },
+      {
+        id: "sets",
+        title: "Sets",
+        points: [
+          "Unordered collections of unique items: `set([1, 1, 2])` is `{1, 2}`.",
+          "`{}` makes an empty dictionary, so an empty set is `set()`.",
+          "`add()`, `remove()` (a `KeyError` if missing) and `discard()` (no error), plus fast `in` checks.",
+          "Sets have no order, so you can't index them. Use `sorted()` to get a list in a fixed order.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Count unique values",
+              prompt: "Using a set, print how many unique addresses `emails` has.",
+              starter: py`
+emails = ["a@x.com", "b@x.com", "a@x.com", "c@x.com", "b@x.com"]
+`,
+              solution: py`
+emails = ["a@x.com", "b@x.com", "a@x.com", "c@x.com", "b@x.com"]
+print(len(set(emails)))`,
+              test: CHECK.uses("set(", "Use set() to drop the duplicates"),
+            },
+            {
+              title: "The empty-set trap",
+              prompt: "`{}` makes an empty dictionary, not a set, so `.add()` fails. Fix it.",
+              starter: py`
+tags = {}
+tags.add("python")
+print(tags)`,
+              solution: py`
+tags = set()
+tags.add("python")
+print(tags)`,
+            },
+            {
+              title: "add, discard, remove",
+              prompt: "Add `git`, discard `java` (it isn't there, and `discard` doesn't mind), remove `sql`, then print `sorted(skills)`.",
+              starter: py`
+skills = {"python", "sql"}
+`,
+              solution: py`
+skills = {"python", "sql"}
+skills.add("git")
+skills.discard("java")
+skills.remove("sql")
+print(sorted(skills))`,
+              test: CHECK.uses(".discard(", "Use discard() for java"),
+            },
+          ],
+          intermediate: [
+            {
+              title: "Compare two sets",
+              prompt: "Print, each sorted: the skills both people have (`&`), all skills combined (`|`), and the ones only Alice has (`-`).",
+              starter: py`
+alice = {"python", "sql", "git"}
+bob = {"git", "docker", "python"}
+`,
+              solution: py`
+alice = {"python", "sql", "git"}
+bob = {"git", "docker", "python"}
+print(sorted(alice & bob))
+print(sorted(alice | bob))
+print(sorted(alice - bob))`,
+              test: all(CHECK.uses("&", "Use & for the shared skills"), CHECK.uses("|", "Use | for all skills")),
+            },
+            {
+              title: "Fast membership",
+              prompt: "Print the name of each user whose role is in `allowed`, one per line.",
+              starter: py`
+allowed = {"admin", "editor"}
+users = [("ada", "admin"), ("alan", "viewer"), ("grace", "editor")]
+`,
+              solution: py`
+allowed = {"admin", "editor"}
+users = [("ada", "admin"), ("alan", "viewer"), ("grace", "editor")]
+for name, role in users:
+    if role in allowed:
+        print(name)`,
+              test: CHECK.uses("in allowed", "Check the role with in allowed"),
+            },
+            {
+              title: "Unique letters",
+              prompt: "Print how many different letters `word` has, then those letters in alphabetical order.",
+              starter: py`
+word = "mississippi"
+`,
+              solution: py`
+word = "mississippi"
+letters = set(word)
+print(len(letters))
+print(sorted(letters))`,
+            },
+          ],
+          advanced: [
+            {
+              title: "Sets have no order",
+              prompt: "Sets can't be indexed, so this crashes. Print the alphabetically first colour by sorting the set into a list first.",
+              starter: py`
+colors = {"red", "green", "blue"}
+print(colors[0])`,
+              solution: py`
+colors = {"red", "green", "blue"}
+print(sorted(colors)[0])`,
+            },
+            {
+              title: "Find the duplicates",
+              prompt: "Print, sorted, every value that appears more than once in `items`. Keep one set for what you've `seen` and one for the `duplicates`.",
+              starter: py`
+items = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]
+`,
+              solution: py`
+items = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]
+seen = set()
+duplicates = set()
+for item in items:
+    if item in seen:
+        duplicates.add(item)
+    seen.add(item)
+print(sorted(duplicates))`,
+            },
+            {
+              title: "Deduplicate, keep the order",
+              prompt: "`set(names)` would lose the order. Remove duplicates but keep first appearances in order, using a `seen` set. Expected: `['ada', 'alan', 'grace', 'linus']`.",
+              starter: py`
+names = ["ada", "alan", "ada", "grace", "alan", "linus"]
+`,
+              solution: py`
+names = ["ada", "alan", "ada", "grace", "alan", "linus"]
+seen = set()
+unique = []
+for name in names:
+    if name not in seen:
+        seen.add(name)
+        unique.append(name)
+print(unique)`,
             },
           ],
         },
