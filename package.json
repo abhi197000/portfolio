@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "journey:check": "node --no-warnings scripts/ai-journey/check.mjs",
     "retail:check": "node --no-warnings scripts/retail/check.mjs",
     "retail:seed": "node --no-warnings scripts/retail/build-seed.mjs"
   },

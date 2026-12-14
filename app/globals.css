@@ -904,6 +904,7 @@ footer {
   color: #0e7490;
   font-weight: 600;
 }
+.nav-links a.nav-journey { color: var(--accent); }
 
 /* Hero entry into the Retail Lab: dark ink + gold, with a slow light sweep */
 .btn-lab {

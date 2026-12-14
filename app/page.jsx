@@ -33,6 +33,7 @@ function Nav() {
           <a href="#projects">Projects</a>
           <a href="#agents">AI Agents</a>
           <Link href="/app" className="nav-launch">{MODULE_NAME} ↗</Link>
+          <Link href="/ai-journey" className="nav-launch nav-journey">AI Engineer Journey ↗</Link>
           <a href="#contact">Contact</a>
         </div>
       </div>
