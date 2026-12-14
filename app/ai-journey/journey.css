@@ -377,6 +377,8 @@
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
   .aj-layout { grid-template-columns: 220px minmax(0, 1fr); }
+  /* sticky sticks within the whole grid, so a pinned nav would cover the playground row */
+  .aj-nav { position: static; max-height: none; }
   .aj-playground { grid-column: 1 / -1; position: static; }
 }
 
