@@ -78,10 +78,12 @@ self.onmessage = async ({ data: { code, test } }) => {
   try {
     // Downloads packages such as pandas the first time code imports them.
     await py.loadPackagesFromImports(code, { messageCallback: (status) => self.postMessage({ status }) });
-    // pandas takes seconds to import the first time and warns about pyarrow only
-    // then, which would make the learner's output differ from the solution's.
-    if (/\bpandas\b/.test(code)) {
-      py.runPython('import warnings\nwarnings.filterwarnings("ignore", message=r"\\s*Pyarrow")\nimport pandas');
+    // pandas and scikit-learn take seconds to import the first time, so import them
+    // before the time limit starts. pandas warns about pyarrow only on that first
+    // import, which would make the learner's output differ from the solution's.
+    const slow = [...new Set(code.match(/\b(?:pandas|sklearn(?:\.\w+)*)\b/g))];
+    if (slow.length) {
+      py.runPython(`import warnings\nwarnings.filterwarnings("ignore", message=r"\\s*Pyarrow")\nimport ${slow.join(", ")}`);
     }
   } catch {
     // Unparseable code or a failed download: running it reports the real error.
