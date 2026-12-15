@@ -1,6 +1,7 @@
 // AI Engineer Journey: what has been studied so far, plus practice sets.
-// To add a day: append to LOG, add/extend a section in SECTIONS, and move the
-// topic out of UPCOMING. A concept without `practice` is shown as reading only.
+// To add a day: append to LOG, add/extend a section in its course's sections
+// (COURSES, at the end), and move the topic out of that course's `upcoming`.
+// A concept without `practice` is shown as reading only.
 // Each practice level holds 3 questions: { title, prompt, starter, solution, test?, open? }.
 // A question passes when the learner's code runs, prints the same output as the
 // solution (skipped when `open`), and its `test` asserts hold. Tests run after the
@@ -8,7 +9,7 @@
 // __rerun__(name=value) (re-run their code with another starting value) and
 // __printed__(function, *args) (what calling one of their functions prints).
 // Each run starts in an empty folder, so file exercises create what they need;
-// pandas works (it downloads on first import). There is no network.
+// pandas and scikit-learn work (they download on first import). There is no network.
 // Titles are progress keys: don't rename one that learners may have passed.
 // Backticks inside prompt/points render as inline code. Run `npm run journey:check`.
 
@@ -31,6 +32,8 @@ assert not re.search(r",\S", __source__), "Put a space after each comma"`,
   uses: (snippet, hint) => `assert ${JSON.stringify(snippet)} in __source__, ${JSON.stringify(hint)}`,
   avoids: (snippet, hint) => `assert ${JSON.stringify(snippet)} not in __source__, ${JSON.stringify(hint)}`,
   defines: (name) => `assert callable(globals().get(${JSON.stringify(name)})), ${JSON.stringify(`Define ${name}`)}`,
+  model: (name, type) =>
+    `assert type(globals().get(${JSON.stringify(name)})).__name__ == ${JSON.stringify(type)}, ${JSON.stringify(`Store your ${type} in ${name}`)}`,
 };
 
 // Setup code shared by Building Programs exercises. A "$" before "{" is written
@@ -85,11 +88,108 @@ const WEATHER_DF = py`${WEATHER_DAILY}df = pd.DataFrame({
 })
 `;
 
-export const COURSE = {
-  title: "Python for AI",
-  provider: "Datalumina",
-  url: "https://python.datalumina.com/",
-};
+// Setup code for Machine Learning for Everybody: small, seeded stand-ins for the
+// course's three UCI datasets (MAGIC telescope, Seoul bikes, wheat seeds), so every
+// run sees the same rows. The course downloads the real files; there's no network here.
+const MAGIC_SETUP = py`
+import numpy as np
+import pandas as pd
+
+# Setup: 300 telescope events shaped like the course's MAGIC data (leave as is)
+rng = np.random.default_rng(42)
+gamma = rng.random(300) < 0.65
+df = pd.DataFrame({
+    "fLength": np.where(gamma, rng.normal(35, 12, 300), rng.normal(60, 30, 300)),
+    "fWidth": np.where(gamma, rng.normal(14, 5, 300), rng.normal(24, 12, 300)),
+    "fSize": np.where(gamma, rng.normal(2.7, 0.4, 300), rng.normal(2.9, 0.5, 300)),
+    "fAlpha": np.where(gamma, rng.exponential(15, 300), rng.uniform(0, 90, 300)),
+    "fDist": np.where(gamma, rng.normal(180, 60, 300), rng.normal(210, 80, 300)),
+}).clip(lower=0).round(2)
+df["class"] = np.where(gamma, "g", "h")
+`;
+
+const MAGIC_SPLIT = py`${MAGIC_SETUP}
+# Setup: gammas as 1, shuffle and split 60/20/20 (leave as is)
+df["class"] = (df["class"] == "g").astype(int)
+df = df.sample(frac=1, random_state=0)
+train, valid, test = df.iloc[:180], df.iloc[180:240], df.iloc[240:]
+`;
+
+// Where the course's Preparing data ends: scaled features, ready for a model.
+const MAGIC_READY = py`${MAGIC_SPLIT}
+# Setup: scale the features, learning the scale from train (leave as is)
+from sklearn.preprocessing import StandardScaler
+
+scaler = StandardScaler().fit(train.iloc[:, :-1])
+X_train, y_train = scaler.transform(train.iloc[:, :-1]), train["class"].values
+X_valid, y_valid = scaler.transform(valid.iloc[:, :-1]), valid["class"].values
+X_test, y_test = scaler.transform(test.iloc[:, :-1]), test["class"].values
+`;
+
+const BIKES_SETUP = py`
+import numpy as np
+import pandas as pd
+
+# Setup: 600 hourly bike rentals shaped like the course's Seoul data (leave as is)
+rng = np.random.default_rng(7)
+temp = rng.uniform(-10, 35, 600)
+humidity = rng.uniform(20, 95, 600)
+radiation = rng.uniform(0, 3, 600)
+rain = np.where(rng.random(600) < 0.15, rng.exponential(3, 600), 0)
+functional = np.where(rng.random(600) < 0.95, "Yes", "No")
+bikes = 400 + 30 * temp - 4 * humidity + 150 * radiation - 80 * rain
+bikes = bikes + rng.normal(0, 150, 600)
+df = pd.DataFrame({
+    "bike_count": np.where(functional == "Yes", bikes.clip(0), 0).round(),
+    "hour": np.tile([8, 12, 18], 200),
+    "temp": temp,
+    "humidity": humidity,
+    "wind": rng.uniform(0, 5, 600),
+    "visibility": rng.uniform(300, 2000, 600),
+    "dew_pt_temp": temp - (100 - humidity) / 5,
+    "radiation": radiation,
+    "rain": rain,
+    "snow": np.where(temp < 0, rng.uniform(0, 2, 600), 0),
+    "functional": functional,
+}).round(1)
+`;
+
+const BIKES_READY = py`${BIKES_SETUP}
+# Setup: noon only, drop weak columns, shuffle, split 60/20/20 (leave as is)
+df = df[df["hour"] == 12].drop(columns=["hour", "wind", "visibility", "functional"])
+df = df.sample(frac=1, random_state=0)
+train, valid, test = df.iloc[:120], df.iloc[120:160], df.iloc[160:]
+`;
+
+const BIKES_SCALED = py`${BIKES_READY}
+# Setup: scaled features for gradient-based models (leave as is)
+from sklearn.preprocessing import StandardScaler
+
+features = [c for c in df.columns if c != "bike_count"]
+scaler = StandardScaler().fit(train[features])
+X_train, y_train = scaler.transform(train[features]), train["bike_count"].values
+X_valid, y_valid = scaler.transform(valid[features]), valid["bike_count"].values
+X_test, y_test = scaler.transform(test[features]), test["bike_count"].values
+`;
+
+const SEEDS_SETUP = py`
+import numpy as np
+import pandas as pd
+
+# Setup: 210 wheat kernels shaped like the course's seeds data (leave as is)
+rng = np.random.default_rng(3)
+cols = ["area", "perimeter", "compactness", "length", "width",
+        "asymmetry", "groove"]
+means = [
+    [14.3, 14.3, 0.880, 5.51, 3.24, 2.67, 5.09],  # class 1: Kama
+    [18.3, 16.1, 0.884, 6.15, 3.68, 3.64, 6.02],  # class 2: Rosa
+    [11.9, 13.2, 0.849, 5.23, 2.85, 4.79, 5.12],  # class 3: Canadian
+]
+spread = [1.2, 0.6, 0.02, 0.23, 0.18, 1.2, 0.25]
+rows = np.vstack([rng.normal(m, spread, (70, 7)) for m in means])
+df = pd.DataFrame(rows, columns=cols).round(3)
+df["class"] = np.repeat([1, 2, 3], 70)
+`;
 
 export const LOG = [
   {
@@ -104,12 +204,13 @@ export const LOG = [
     date: "2026-12-14",
     text: "Added Building Programs: Functions, External tools & APIs, Practical Python, Error handling and Classes. The editor now runs pandas and works with files.",
   },
+  {
+    date: "2026-12-15",
+    text: "Started Machine Learning for Everybody (freeCodeCamp): ML foundations, classification (KNN, naive Bayes, logistic regression, SVM, neural networks), regression, k-means and PCA. The editor now runs scikit-learn.",
+  },
 ];
 
-// The rest of the course, in its own order.
-export const UPCOMING = ["Essential tools"];
-
-export const SECTIONS = [
+const PYTHON_SECTIONS = [
   {
     id: "introduction",
     title: "Introduction",
@@ -6079,3 +6180,2747 @@ assert __printed__(short.process_text, "z") == "", "Later calls shouldn't load a
     ],
   },
 ];
+
+const ML_SECTIONS = [
+  {
+    id: "ml-foundations",
+    title: "ML foundations",
+    concepts: [
+      {
+        id: "ml-intro",
+        title: "What is machine learning?",
+        points: [
+          "Machine learning is the part of computer science where a computer learns patterns from data instead of following rules a programmer wrote.",
+          "AI is the broad goal of machines acting intelligently; ML is one way to get there. Data science looks for patterns and insights in data, and often uses ML to do it.",
+          "Supervised learning learns from labelled examples (inputs with known answers). Unsupervised learning finds structure in unlabelled data. Reinforcement learning learns from rewards and penalties in an environment.",
+          "The course works in Colab notebooks with NumPy, pandas, scikit-learn and TensorFlow, on three UCI datasets: MAGIC gamma telescope (classification), Seoul bike sharing (regression) and wheat seeds (clustering).",
+          "Here every dataset is a small, seeded stand-in built by the starter code, because the editor has no network. TensorFlow doesn't run in the browser, so the neural network exercises use NumPy and scikit-learn.",
+        ],
+      },
+      {
+        id: "features-labels",
+        title: "Features and labels",
+        points: [
+          "Each row is one sample (example, data point). Its columns are features: the inputs a model uses. The column to predict is the label, or target.",
+          "Qualitative features are categories: nominal ones have no order (countries), ordinal ones do (small < medium < large). Quantitative features are numbers.",
+          "Models need numbers. One-hot encode nominal categories (`pd.get_dummies`), map ordinal ones to ordered integers, and turn a two-class label into 0/1, as the course does with `(df['class'] == 'g').astype(int)`.",
+          "Classification predicts a category (binary: two classes; multiclass: more). Regression predicts a continuous number.",
+          "The feature matrix `X` has one row per sample; the label vector `y` has one value per sample.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Labels as numbers",
+              prompt: "Computers prefer numbers to letters. Replace the `class` column with 1 for gammas (`g`) and 0 for hadrons (`h`), as the course does with `(df['class'] == 'g').astype(int)`, then print `df['class'].value_counts()`.",
+              starter: py`${MAGIC_SETUP}
+# Turn the g/h labels into 1/0, then count each label
+`,
+              solution: py`${MAGIC_SETUP}
+df["class"] = (df["class"] == "g").astype(int)
+print(df["class"].value_counts())`,
+              test: py`assert set(df["class"]) == {0, 1}, "The class column should hold only 0 and 1"`,
+            },
+            {
+              title: "Features and the label",
+              prompt: "Split `df` into the features `X` (every column except the last one, `class`) and the label `y` (the `class` column), both as NumPy arrays via `.values`. Print `X.shape`, then `y.shape`.",
+              starter: py`${MAGIC_SETUP}
+# X = ...
+# y = ...
+`,
+              solution: py`${MAGIC_SETUP}
+X = df[df.columns[:-1]].values
+y = df["class"].values
+print(X.shape)
+print(y.shape)`,
+              test: py`
+assert isinstance(X, np.ndarray) and X.shape == (300, 5), "X should be a 300 x 5 NumPy array"
+assert isinstance(y, np.ndarray) and y.shape == (300,), "y should be a NumPy array of 300 labels"`,
+            },
+            {
+              title: "Classification or regression?",
+              prompt: "Predicting a category is classification; predicting a number is regression. Loop over `targets` and print `name: classification` when its example values are text, or `name: regression` when they're numbers.",
+              starter: py`
+targets = {
+    "gamma or hadron": ["g", "h", "g"],
+    "bikes rented at noon": [512, 730, 98],
+    "wheat variety": ["Kama", "Rosa", "Canadian"],
+    "house price": [250000.0, 310500.0],
+}
+
+# for name, values in targets.items(): ...
+`,
+              solution: py`
+targets = {
+    "gamma or hadron": ["g", "h", "g"],
+    "bikes rented at noon": [512, 730, 98],
+    "wheat variety": ["Kama", "Rosa", "Canadian"],
+    "house price": [250000.0, 310500.0],
+}
+
+for name, values in targets.items():
+    if isinstance(values[0], str):
+        print(f"{name}: classification")
+    else:
+        print(f"{name}: regression")`,
+              test: py`assert "isinstance" in __source__ or "type(" in __source__, "Decide from the type of each target's values"`,
+            },
+          ],
+          intermediate: [
+            {
+              title: "One-hot encode a country",
+              prompt: "Country is a nominal feature (no order), so it's one-hot encoded: one 0/1 column per country. Use `pd.get_dummies` on `people` with `columns=['country']` and `dtype=int`, store it in `encoded` and print it.",
+              starter: py`
+import pandas as pd
+
+people = pd.DataFrame({
+    "age": [34, 28, 45, 52],
+    "country": ["USA", "India", "Canada", "India"],
+})
+
+# encoded = ...
+`,
+              solution: py`
+import pandas as pd
+
+people = pd.DataFrame({
+    "age": [34, 28, 45, 52],
+    "country": ["USA", "India", "Canada", "India"],
+})
+
+encoded = pd.get_dummies(people, columns=["country"], dtype=int)
+print(encoded)`,
+              test: py`assert list(encoded.columns) == ["age", "country_Canada", "country_India", "country_USA"], "encoded should have age plus one column per country"`,
+            },
+            {
+              title: "Ordered categories",
+              prompt: "Shirt sizes are ordinal: small < medium < large. Map them to 0, 1 and 2 with a dictionary and `.map()`, store the result in a new column `size_code`, and print `shirts`.",
+              starter: py`
+import pandas as pd
+
+shirts = pd.DataFrame({"size": ["medium", "small", "large", "medium"]})
+
+# shirts["size_code"] = ...
+`,
+              solution: py`
+import pandas as pd
+
+shirts = pd.DataFrame({"size": ["medium", "small", "large", "medium"]})
+
+order = {"small": 0, "medium": 1, "large": 2}
+shirts["size_code"] = shirts["size"].map(order)
+print(shirts)`,
+              test: py`assert list(shirts["size_code"]) == [1, 0, 2, 1], "size_code should be 1, 0, 2, 1"`,
+            },
+            {
+              title: "Is the data balanced?",
+              prompt: "Print the share of each class with `value_counts(normalize=True)`, rounded to 2 decimals. Unbalanced classes are why the course oversamples later.",
+              starter: py`${MAGIC_SETUP}
+# Print each class's share of the rows
+`,
+              solution: py`${MAGIC_SETUP}
+print(df["class"].value_counts(normalize=True).round(2))`,
+              test: CHECK.uses("normalize=True", "Use value_counts(normalize=True)"),
+            },
+          ],
+          advanced: [
+            {
+              title: "One-hot from scratch",
+              prompt: "Write `one_hot(values)` that returns one list per value, with a 1 at its category's position and 0 elsewhere. Order the categories alphabetically. Print `one_hot(['cat', 'dog', 'cat', 'lizard'])`.",
+              starter: py`
+# def one_hot(values): ...
+`,
+              solution: py`
+def one_hot(values):
+    categories = sorted(set(values))
+    return [[1 if value == category else 0 for category in categories] for value in values]
+
+
+print(one_hot(["cat", "dog", "cat", "lizard"]))`,
+              test: all(
+                CHECK.defines("one_hot"),
+                py`assert one_hot(["b", "a", "b"]) == [[0, 1], [1, 0], [0, 1]], "one_hot(['b', 'a', 'b']) should be [[0, 1], [1, 0], [0, 1]]"`,
+              ),
+            },
+            {
+              title: "Number the classes",
+              prompt: "A multiclass label such as the wheat variety needs one number per class. Write `encode_labels(labels)` that returns `codes, classes`: `classes` is the sorted list of distinct labels and `codes` gives each label's position in it. Print `codes`, then `classes`, for `varieties`.",
+              starter: py`
+varieties = ["Rosa", "Kama", "Canadian", "Kama", "Rosa"]
+
+# def encode_labels(labels): ...
+`,
+              solution: py`
+varieties = ["Rosa", "Kama", "Canadian", "Kama", "Rosa"]
+
+
+def encode_labels(labels):
+    classes = sorted(set(labels))
+    codes = [classes.index(label) for label in labels]
+    return codes, classes
+
+
+codes, classes = encode_labels(varieties)
+print(codes)
+print(classes)`,
+              test: all(
+                CHECK.defines("encode_labels"),
+                py`
+_codes, _classes = encode_labels(["b", "a", "b"])
+assert list(_codes) == [1, 0, 1] and list(_classes) == ["a", "b"], "encode_labels(['b', 'a', 'b']) should give [1, 0, 1] and ['a', 'b']"`,
+              ),
+            },
+            {
+              title: "Make every column numeric",
+              prompt: "Prepare `orders` for a model: map `size` to 0/1/2 by order, turn `returned` into 1 for `yes` and 0 for `no`, and one-hot encode `country` (`dtype=int`). Then split it into the features `X` (everything except `returned`) and the label `y`. Print `X.columns.tolist()`, then `y.tolist()`.",
+              starter: py`
+import pandas as pd
+
+orders = pd.DataFrame({
+    "price": [19.5, 42.0, 25.0, 31.0],
+    "size": ["small", "large", "medium", "small"],
+    "country": ["USA", "India", "USA", "Canada"],
+    "returned": ["no", "yes", "no", "yes"],
+})
+
+# Make every column a number, then X = ... and y = ...
+`,
+              solution: py`
+import pandas as pd
+
+orders = pd.DataFrame({
+    "price": [19.5, 42.0, 25.0, 31.0],
+    "size": ["small", "large", "medium", "small"],
+    "country": ["USA", "India", "USA", "Canada"],
+    "returned": ["no", "yes", "no", "yes"],
+})
+
+orders["size"] = orders["size"].map({"small": 0, "medium": 1, "large": 2})
+orders["returned"] = (orders["returned"] == "yes").astype(int)
+orders = pd.get_dummies(orders, columns=["country"], dtype=int)
+X = orders.drop(columns="returned")
+y = orders["returned"]
+print(X.columns.tolist())
+print(y.tolist())`,
+              test: py`
+assert all(pd.api.types.is_numeric_dtype(X[c]) for c in X.columns), "Every feature in X should be a number"
+assert X["size"].tolist() == [0, 2, 1, 0], "size should be 0, 2, 1, 0"`,
+            },
+          ],
+        },
+      },
+      {
+        id: "training-model",
+        title: "Training a model",
+        points: [
+          "Training is a loop: the model predicts, a loss function measures how far off it is, and the model adjusts to make the loss smaller.",
+          "L1 loss adds up absolute errors `|y - ŷ|`. L2 loss adds up squared errors, so it punishes big misses far more. Binary cross-entropy is the loss for 0/1 labels with predicted probabilities.",
+          "Split the data three ways: train (the model learns from it), validation (compare models and settings) and test (one final, honest check on data nothing was tuned on). The course uses 60/20/20.",
+          "The video splits with `np.split(df.sample(frac=1), [int(0.6 * len(df)), int(0.8 * len(df))])`. Newer pandas prints a FutureWarning for that call, so these exercises slice with `iloc` instead.",
+          "Accuracy is the share of predictions that are right. Choose models by validation performance; report test performance once, at the end.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Accuracy",
+              prompt: "Accuracy is the share of predictions that match the labels. Print it for `y_true` and `y_pred`.",
+              starter: py`
+y_true = [1, 0, 1, 1, 0, 1, 0, 0, 1, 1]
+y_pred = [1, 0, 0, 1, 0, 1, 1, 0, 1, 1]
+
+# Print the accuracy
+`,
+              solution: py`
+y_true = [1, 0, 1, 1, 0, 1, 0, 0, 1, 1]
+y_pred = [1, 0, 0, 1, 0, 1, 1, 0, 1, 1]
+
+correct = sum(1 for true, pred in zip(y_true, y_pred) if true == pred)
+print(correct / len(y_true))`,
+              test: py`assert __rerun__(y_pred=[1] * 10) == "0.6", "Compute it from the lists: with every prediction 1 it should print 0.6"`,
+            },
+            {
+              title: "L1 loss",
+              prompt: "L1 loss adds up the absolute differences between labels and predictions. Print it for these noon bike counts.",
+              starter: py`
+y_true = [520, 610, 480, 700]
+y_pred = [500, 640, 470, 690]
+
+# Print the L1 loss
+`,
+              solution: py`
+y_true = [520, 610, 480, 700]
+y_pred = [500, 640, 470, 690]
+
+print(sum(abs(true - pred) for true, pred in zip(y_true, y_pred)))`,
+              test: py`assert __rerun__(y_pred=[520, 610, 480, 700]) == "0", "Perfect predictions should give an L1 loss of 0"`,
+            },
+            {
+              title: "L2 loss",
+              prompt: "L2 loss adds up the squared differences, so big misses count much more. Print it for the same bike counts.",
+              starter: py`
+y_true = [520, 610, 480, 700]
+y_pred = [500, 640, 470, 690]
+
+# Print the L2 loss
+`,
+              solution: py`
+y_true = [520, 610, 480, 700]
+y_pred = [500, 640, 470, 690]
+
+print(sum((true - pred) ** 2 for true, pred in zip(y_true, y_pred)))`,
+              test: py`assert __rerun__(y_pred=[523, 610, 480, 700]) == "9", "One miss of 3 bikes should give an L2 loss of 9"`,
+            },
+          ],
+          intermediate: [
+            {
+              title: "Binary cross-entropy",
+              prompt: "Binary cross-entropy is the loss for 0/1 labels `y` with predicted probabilities `p`: the mean of `-(y * log(p) + (1 - y) * log(1 - p))`. Print it rounded to 4 decimals.",
+              starter: py`
+import numpy as np
+
+y = np.array([1, 0, 1, 1])
+p = np.array([0.9, 0.2, 0.6, 0.95])
+
+# Print the binary cross-entropy
+`,
+              solution: py`
+import numpy as np
+
+y = np.array([1, 0, 1, 1])
+p = np.array([0.9, 0.2, 0.6, 0.95])
+
+loss = -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+print(round(loss, 4))`,
+              test: CHECK.uses("log", "Use the logarithm, np.log"),
+            },
+            {
+              title: "Split 60/20/20",
+              prompt: "Shuffle `df` with `df.sample(frac=1, random_state=0)`, then cut it with `iloc` into `train` (the first 60%), `valid` (the next 20%) and `test` (the last 20%). Print the three lengths on one line.",
+              starter: py`${MAGIC_SETUP}
+# Shuffle, then train, valid, test = ...
+`,
+              solution: py`${MAGIC_SETUP}
+df = df.sample(frac=1, random_state=0)
+n = len(df)
+train = df.iloc[:int(0.6 * n)]
+valid = df.iloc[int(0.6 * n):int(0.8 * n)]
+test = df.iloc[int(0.8 * n):]
+print(len(train), len(valid), len(test))`,
+              test: py`
+assert [len(train), len(valid), len(test)] == [180, 60, 60], "Expected 180, 60 and 60 rows"
+assert list(train.index) != sorted(train.index), "Shuffle the rows before splitting"
+assert not set(train.index) & set(test.index), "train and test must not share rows"`,
+            },
+            {
+              title: "Pick by validation",
+              prompt: "Choose the model with the lowest validation loss (the test set stays out of the decision), then print its name and its test loss, separated by a space.",
+              starter: py`
+valid_loss = {"knn": 0.42, "naive_bayes": 0.55, "svm": 0.31, "logistic": 0.47}
+test_loss = {"knn": 0.40, "naive_bayes": 0.52, "svm": 0.35, "logistic": 0.44}
+
+# best = ...
+`,
+              solution: py`
+valid_loss = {"knn": 0.42, "naive_bayes": 0.55, "svm": 0.31, "logistic": 0.47}
+test_loss = {"knn": 0.40, "naive_bayes": 0.52, "svm": 0.35, "logistic": 0.44}
+
+best = min(valid_loss, key=valid_loss.get)
+print(best, test_loss[best])`,
+              test: py`assert __rerun__(valid_loss={"knn": 0.1, "naive_bayes": 0.55, "svm": 0.31, "logistic": 0.47}) == "knn 0.4", "Pick by validation loss, then report that model's test loss"`,
+            },
+          ],
+          advanced: [
+            {
+              title: "Write a splitter",
+              prompt: "Write `split(dataframe, train=0.6, valid=0.2)`: shuffle with `random_state=0`, then return the train, validation and test parts (test gets the rest). Print the three lengths of `split(df)` on one line, then those of `split(df, 0.8, 0.1)`.",
+              starter: py`${MAGIC_SETUP}
+# def split(dataframe, train=0.6, valid=0.2): ...
+`,
+              solution: py`${MAGIC_SETUP}
+
+def split(dataframe, train=0.6, valid=0.2):
+    shuffled = dataframe.sample(frac=1, random_state=0)
+    first = int(train * len(shuffled))
+    second = first + int(valid * len(shuffled))
+    return shuffled.iloc[:first], shuffled.iloc[first:second], shuffled.iloc[second:]
+
+
+print(*[len(part) for part in split(df)])
+print(*[len(part) for part in split(df, 0.8, 0.1)])`,
+              test: all(
+                CHECK.defines("split"),
+                py`
+assert [len(part) for part in split(df.head(10))] == [6, 2, 2], "split of 10 rows should give 6, 2 and 2"
+assert sum(len(part) for part in split(df, 0.5, 0.25)) == 300, "Every row should land in exactly one part"`,
+              ),
+            },
+            {
+              title: "L1 and L2 with an outlier",
+              prompt: "Write `l1(y_true, y_pred)` (mean absolute error) and `l2(y_true, y_pred)` (mean squared error) with NumPy. Print both on one line, rounded to 1, for `predictions`, then for `with_outlier`. One big miss barely moves L1 but blows up L2.",
+              starter: py`
+import numpy as np
+
+y_true = np.array([10, 12, 9, 11, 10])
+predictions = np.array([11, 11, 10, 10, 11])
+with_outlier = np.array([11, 11, 10, 10, 30])
+
+# def l1(y_true, y_pred): ...
+# def l2(y_true, y_pred): ...
+`,
+              solution: py`
+import numpy as np
+
+y_true = np.array([10, 12, 9, 11, 10])
+predictions = np.array([11, 11, 10, 10, 11])
+with_outlier = np.array([11, 11, 10, 10, 30])
+
+
+def l1(y_true, y_pred):
+    return np.mean(np.abs(y_true - y_pred))
+
+
+def l2(y_true, y_pred):
+    return np.mean((y_true - y_pred) ** 2)
+
+
+print(round(l1(y_true, predictions), 1), round(l2(y_true, predictions), 1))
+print(round(l1(y_true, with_outlier), 1), round(l2(y_true, with_outlier), 1))`,
+              test: all(
+                CHECK.defines("l1"),
+                CHECK.defines("l2"),
+                py`
+assert l1(np.array([0, 0]), np.array([1, 3])) == 2, "l1([0, 0], [1, 3]) should be 2"
+assert l2(np.array([0, 0]), np.array([1, 3])) == 5, "l2([0, 0], [1, 3]) should be 5"`,
+              ),
+            },
+            {
+              title: "Count the outcomes",
+              prompt: "With 1 as the positive class, count the true positives, false positives, false negatives and true negatives. Print them on one line as `TP 0 FP 0 FN 0 TN 0`, with your counts.",
+              starter: py`
+y_true = [1, 0, 1, 1, 0, 1, 0, 0, 1, 1]
+y_pred = [1, 0, 0, 1, 0, 1, 1, 0, 1, 1]
+
+# Count TP, FP, FN and TN
+`,
+              solution: py`
+y_true = [1, 0, 1, 1, 0, 1, 0, 0, 1, 1]
+y_pred = [1, 0, 0, 1, 0, 1, 1, 0, 1, 1]
+
+pairs = list(zip(y_true, y_pred))
+tp = pairs.count((1, 1))
+fp = pairs.count((0, 1))
+fn = pairs.count((1, 0))
+tn = pairs.count((0, 0))
+print(f"TP {tp} FP {fp} FN {fn} TN {tn}")`,
+              test: py`assert __rerun__(y_pred=[1] * 10) == "TP 6 FP 4 FN 0 TN 0", "Count from the lists: all-1 predictions should give TP 6 FP 4 FN 0 TN 0"`,
+            },
+          ],
+        },
+      },
+      {
+        id: "preparing-data",
+        title: "Preparing data",
+        points: [
+          "Look before you model. The course plots each feature's histogram for gammas and hadrons, with `density=True` so classes of different sizes compare fairly. Without charts, compare class averages with `groupby`.",
+          "Features on very different scales (hundreds next to 0.03) distort many models. `StandardScaler().fit_transform(X)` rescales each column to mean 0 and standard deviation 1.",
+          "`np.hstack((X, np.reshape(y, (-1, 1))))` puts the label back next to the features. `reshape(-1, 1)` turns a 1-D array into a column; `-1` means 'work this size out'.",
+          "With about 7,000 gammas and 4,000 hadrons, the course oversamples the smaller class in the training set (imbalanced-learn's `RandomOverSampler`). That package isn't in the browser, so here scikit-learn's `resample` does the same job.",
+          "Never oversample validation or test data: they must look like real, unseen data.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Compare the classes",
+              prompt: "The course compares each feature's histogram for gammas and hadrons. Compare averages instead: group `df` by `class` and print each feature's mean, rounded to 1.",
+              starter: py`${MAGIC_SETUP}
+# Print each feature's mean per class
+`,
+              solution: py`${MAGIC_SETUP}
+print(df.groupby("class").mean().round(1))`,
+              test: CHECK.uses("groupby", "Group the rows by class with groupby"),
+            },
+            {
+              title: "Make it a column",
+              prompt: "`y` is 1-D. Reshape it into a 2-D column with one value per row, letting NumPy work out the row count with `-1`, and store it in `column`. Print `y.shape`, then `column.shape`.",
+              starter: py`
+import numpy as np
+
+y = np.array([1, 0, 1, 1])
+
+# column = ...
+`,
+              solution: py`
+import numpy as np
+
+y = np.array([1, 0, 1, 1])
+
+column = y.reshape(-1, 1)
+print(y.shape)
+print(column.shape)`,
+              test: py`assert column.shape == (4, 1), "column should have 4 rows and 1 column"`,
+            },
+            {
+              title: "Stack features and label",
+              prompt: "Put `y` back next to `X` as its last column with `np.hstack` (reshape `y` first), store the result in `data` and print it.",
+              starter: py`
+import numpy as np
+
+X = np.array([[1.5, 20], [2.1, 35], [0.7, 12]])
+y = np.array([1, 0, 1])
+
+# data = ...
+`,
+              solution: py`
+import numpy as np
+
+X = np.array([[1.5, 20], [2.1, 35], [0.7, 12]])
+y = np.array([1, 0, 1])
+
+data = np.hstack((X, y.reshape(-1, 1)))
+print(data)`,
+              test: py`assert data.shape == (3, 3) and list(data[:, -1]) == [1, 0, 1], "data should be X with y as a last column"`,
+            },
+          ],
+          intermediate: [
+            {
+              title: "Scale the features",
+              prompt: "Scale the five feature columns with `StandardScaler().fit_transform` into `X`. Print each column's standard deviation (`X.std(axis=0)`) rounded to 2, then the largest absolute column mean rounded to 3.",
+              starter: py`${MAGIC_SETUP}
+from sklearn.preprocessing import StandardScaler
+
+# X = ...
+`,
+              solution: py`${MAGIC_SETUP}
+from sklearn.preprocessing import StandardScaler
+
+X = StandardScaler().fit_transform(df[df.columns[:-1]])
+print(X.std(axis=0).round(2))
+print(round(np.abs(X.mean(axis=0)).max(), 3))`,
+              test: py`assert X.shape == (300, 5), "Scale the five feature columns, not the label"`,
+            },
+            {
+              title: "Count each class in train",
+              prompt: "How unbalanced is the training set? Print `gammas` with the number of 1s in `train['class']`, then `hadrons` with the number of 0s, like `gammas 100`.",
+              starter: py`${MAGIC_SPLIT}
+# Count the gammas and hadrons in train
+`,
+              solution: py`${MAGIC_SPLIT}
+print("gammas", (train["class"] == 1).sum())
+print("hadrons", (train["class"] == 0).sum())`,
+            },
+            {
+              title: "Oversample the hadrons",
+              prompt: "Balance `train` like the course's `RandomOverSampler`: draw hadron rows with replacement until there are as many as gammas (`resample(hadrons, n_samples=len(gammas), random_state=0)`), join them with the gammas into `balanced`, and print `balanced['class'].value_counts()`.",
+              starter: py`${MAGIC_SPLIT}
+from sklearn.utils import resample
+
+# gammas = ..., hadrons = ..., balanced = ...
+`,
+              solution: py`${MAGIC_SPLIT}
+from sklearn.utils import resample
+
+gammas = train[train["class"] == 1]
+hadrons = train[train["class"] == 0]
+hadrons_up = resample(hadrons, n_samples=len(gammas), random_state=0)
+balanced = pd.concat([gammas, hadrons_up])
+print(balanced["class"].value_counts())`,
+              test: py`
+counts = balanced["class"].value_counts()
+assert counts[0] == counts[1] == (train["class"] == 1).sum(), "balanced should have as many hadrons as gammas"`,
+            },
+          ],
+          advanced: [
+            {
+              title: "The scale_dataset function",
+              prompt: "Write the course's `scale_dataset(dataframe, oversample=False)`: `X` is every column but the last, `y` the last; scale `X` with `StandardScaler`; when `oversample` is True, add randomly repeated rows of the smaller class (`resample(..., random_state=0)`) until the classes are the same size; return `data, X, y`, where `data = np.hstack((X, np.reshape(y, (-1, 1))))`. Print the three shapes for `scale_dataset(train, oversample=True)` on one line, then for `scale_dataset(valid)`.",
+              starter: py`${MAGIC_SPLIT}
+from sklearn.preprocessing import StandardScaler
+from sklearn.utils import resample
+
+# def scale_dataset(dataframe, oversample=False): ...
+`,
+              solution: py`${MAGIC_SPLIT}
+from sklearn.preprocessing import StandardScaler
+from sklearn.utils import resample
+
+
+def scale_dataset(dataframe, oversample=False):
+    X = dataframe[dataframe.columns[:-1]].values
+    y = dataframe[dataframe.columns[-1]].values
+    X = StandardScaler().fit_transform(X)
+    if oversample:
+        counts = np.bincount(y)
+        small = counts.argmin()
+        extra_X, extra_y = resample(
+            X[y == small], y[y == small],
+            n_samples=counts.max() - counts.min(), random_state=0,
+        )
+        X = np.vstack((X, extra_X))
+        y = np.concatenate((y, extra_y))
+    data = np.hstack((X, np.reshape(y, (-1, 1))))
+    return data, X, y
+
+
+data, X, y = scale_dataset(train, oversample=True)
+print(data.shape, X.shape, y.shape)
+data, X, y = scale_dataset(valid)
+print(data.shape, X.shape, y.shape)`,
+              test: all(
+                CHECK.defines("scale_dataset"),
+                py`
+_, _X, _y = scale_dataset(train, oversample=True)
+assert (_y == 0).sum() == (_y == 1).sum(), "With oversample=True both classes should have the same count"
+_, _X, _y = scale_dataset(valid)
+assert len(_y) == len(valid), "Only oversample when asked"
+assert np.allclose(_X.mean(axis=0), 0), "Scale the features to mean 0"`,
+              ),
+            },
+            {
+              title: "Fit the scaler on train only",
+              prompt: "The course fits a new scaler on each set. A stricter habit keeps validation data from leaking into training: fit `scaler = StandardScaler()` on train's features only, then transform train and valid with it. Print the validation features' column means rounded to 2: close to 0, but not exactly.",
+              starter: py`${MAGIC_SPLIT}
+from sklearn.preprocessing import StandardScaler
+
+# scaler = ..., X_train = ..., X_valid = ...
+`,
+              solution: py`${MAGIC_SPLIT}
+from sklearn.preprocessing import StandardScaler
+
+features = df.columns[:-1]
+scaler = StandardScaler().fit(train[features])
+X_train = scaler.transform(train[features])
+X_valid = scaler.transform(valid[features])
+print(X_valid.mean(axis=0).round(2))`,
+              test: py`assert np.allclose(scaler.mean_, train[df.columns[:-1]].mean()), "Fit the scaler on the training rows only"`,
+            },
+            {
+              title: "Which features separate the classes?",
+              prompt: "Score each feature by how far apart the class averages are, in standard deviations: `abs(mean for g - mean for h) / std of the feature`. Print one line per feature, `name score`, highest score first, scores rounded to 2.",
+              starter: py`${MAGIC_SETUP}
+# Score every feature, then print them from best to worst
+`,
+              solution: py`${MAGIC_SETUP}
+features = df.columns[:-1]
+means = df.groupby("class")[features].mean()
+gap = (means.loc["g"] - means.loc["h"]).abs() / df[features].std()
+for name, score in gap.sort_values(ascending=False).items():
+    print(name, round(score, 2))`,
+              test: CHECK.uses("std", "Divide by each feature's standard deviation"),
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "ml-classification",
+    title: "Classification",
+    concepts: [
+      {
+        id: "knn",
+        title: "K-nearest neighbours",
+        points: [
+          "KNN classifies a new point by finding the `k` closest training points and taking a majority vote of their labels.",
+          "Closeness is usually Euclidean distance, the straight-line distance `sqrt((x1 - x2)**2 + (y1 - y2)**2)`, extended to any number of features. That's why features must be on the same scale.",
+          "In scikit-learn: `KNeighborsClassifier(n_neighbors=k)`, then `.fit(X_train, y_train)` and `.predict(X_test)`.",
+          "`classification_report(y_test, y_pred)` lists precision (of the points labelled a class, how many really are), recall (of the points really in a class, how many were found), F1 (a combination of the two) and accuracy.",
+          "The course gets about 82% accuracy on MAGIC with k = 1, 3 or 5. These exercises use a smaller stand-in, so the numbers differ.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Distance between two points",
+              prompt: "Print the Euclidean distance between points `a` and `b`.",
+              starter: py`
+import math
+
+a = (2, 3)
+b = (5, 7)
+
+# Print the distance
+`,
+              solution: py`
+import math
+
+a = (2, 3)
+b = (5, 7)
+
+print(math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2))`,
+              test: py`assert __rerun__(b=(2, 3)) == "0.0", "A point's distance to itself should be 0.0"`,
+            },
+            {
+              title: "Fit a 1-neighbour model",
+              prompt: "Fit a `KNeighborsClassifier` with 1 neighbour on the training set as `knn_model`, predict the test set into `y_pred`, and print the test accuracy, `(y_pred == y_test).mean()`, rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+# knn_model = ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+knn_model = KNeighborsClassifier(n_neighbors=1)
+knn_model.fit(X_train, y_train)
+y_pred = knn_model.predict(X_test)
+print(round((y_pred == y_test).mean(), 3))`,
+              test: all(
+                CHECK.model("knn_model", "KNeighborsClassifier"),
+                py`assert knn_model.n_neighbors == 1, "Use 1 neighbour"`,
+              ),
+            },
+            {
+              title: "Predictions next to the truth",
+              prompt: "Fit a 5-neighbour model, then print its first 10 test predictions and, below them, the first 10 true labels `y_test[:10]`. How many match?",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+# Fit with 5 neighbours, then compare predictions with the truth
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+knn_model = KNeighborsClassifier(n_neighbors=5).fit(X_train, y_train)
+print(knn_model.predict(X_test[:10]))
+print(y_test[:10])`,
+              test: CHECK.uses("KNeighborsClassifier(", "Fit a KNeighborsClassifier"),
+            },
+          ],
+          intermediate: [
+            {
+              title: "Precision and recall by hand",
+              prompt: "For gammas (class 1): precision = true positives / predicted positives, recall = true positives / actual positives. Count them yourself and print precision, then recall, each rounded to 2.",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+knn_model = KNeighborsClassifier(n_neighbors=5).fit(X_train, y_train)
+y_pred = knn_model.predict(X_test)
+
+# precision = ...
+# recall = ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+knn_model = KNeighborsClassifier(n_neighbors=5).fit(X_train, y_train)
+y_pred = knn_model.predict(X_test)
+
+true_positives = ((y_pred == 1) & (y_test == 1)).sum()
+precision = true_positives / (y_pred == 1).sum()
+recall = true_positives / (y_test == 1).sum()
+print(round(precision, 2))
+print(round(recall, 2))`,
+              test: all(
+                CHECK.avoids("precision_score", "Count it yourself this time"),
+                CHECK.avoids("classification_report", "Count it yourself this time"),
+              ),
+            },
+            {
+              title: "The classification report",
+              prompt: "Print `classification_report(y_test, y_pred)` (from `sklearn.metrics`) and find the precision, recall, F1 and accuracy the course explains.",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+knn_model = KNeighborsClassifier(n_neighbors=5).fit(X_train, y_train)
+y_pred = knn_model.predict(X_test)
+
+# Print the classification report
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.metrics import classification_report
+
+knn_model = KNeighborsClassifier(n_neighbors=5).fit(X_train, y_train)
+y_pred = knn_model.predict(X_test)
+
+print(classification_report(y_test, y_pred))`,
+              test: CHECK.uses("classification_report(", "Use classification_report"),
+            },
+            {
+              title: "Try different k",
+              prompt: "Fit KNN with k = 1, 3, 5 and 7 and print each k with its test accuracy (`model.score(X_test, y_test)`) rounded to 3, like `1 0.9`.",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+# for k in (1, 3, 5, 7): ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+for k in (1, 3, 5, 7):
+    model = KNeighborsClassifier(n_neighbors=k).fit(X_train, y_train)
+    print(k, round(model.score(X_test, y_test), 3))`,
+              test: CHECK.uses("for ", "Use a loop over the k values"),
+            },
+          ],
+          advanced: [
+            {
+              title: "KNN from scratch",
+              prompt: "Write `knn_predict(X_train, y_train, point, k)`: compute the distance from `point` to every training row, take the labels of the `k` nearest, and return the most common one. Print its predictions for the first 5 test events with k = 5, as a list.",
+              starter: py`${MAGIC_READY}
+# def knn_predict(X_train, y_train, point, k): ...
+`,
+              solution: py`${MAGIC_READY}
+
+def knn_predict(X_train, y_train, point, k):
+    distances = np.sqrt(((X_train - point) ** 2).sum(axis=1))
+    nearest = y_train[np.argsort(distances)[:k]]
+    return int(np.bincount(nearest).argmax())
+
+
+print([knn_predict(X_train, y_train, x, 5) for x in X_test[:5]])`,
+              test: all(
+                CHECK.defines("knn_predict"),
+                py`
+from sklearn.neighbors import KNeighborsClassifier as _KNN
+_expected = _KNN(n_neighbors=5).fit(X_train, y_train).predict(X_test[:20])
+assert [knn_predict(X_train, y_train, x, 5) for x in X_test[:20]] == list(_expected), "knn_predict should agree with scikit-learn's KNN"`,
+              ),
+            },
+            {
+              title: "Choose k with validation",
+              prompt: "For k = 1, 3, 5, ..., 15, fit KNN and score it on the validation set. Keep the k with the best validation accuracy (the smallest k on a tie), then print `best k:` with that k, and `test accuracy:` with its test accuracy rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+# Score each k on the validation set, then test the best one
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+scores = {}
+for k in range(1, 16, 2):
+    model = KNeighborsClassifier(n_neighbors=k).fit(X_train, y_train)
+    scores[k] = model.score(X_valid, y_valid)
+best = max(scores, key=scores.get)
+final = KNeighborsClassifier(n_neighbors=best).fit(X_train, y_train)
+print("best k:", best)
+print("test accuracy:", round(final.score(X_test, y_test), 3))`,
+              test: CHECK.uses("X_valid", "Choose k with the validation set"),
+            },
+            {
+              title: "F1 by hand",
+              prompt: "F1 combines precision `p` and recall `r`: `2 * p * r / (p + r)`. Compute it by hand for class 0 and class 1, and print `class 0` and `class 1` lines with F1 rounded to 2. They match `f1_score(y_test, y_pred, average=None)`.",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+knn_model = KNeighborsClassifier(n_neighbors=5).fit(X_train, y_train)
+y_pred = knn_model.predict(X_test)
+
+# for label in (0, 1): ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+
+knn_model = KNeighborsClassifier(n_neighbors=5).fit(X_train, y_train)
+y_pred = knn_model.predict(X_test)
+
+for label in (0, 1):
+    true_positives = ((y_pred == label) & (y_test == label)).sum()
+    p = true_positives / (y_pred == label).sum()
+    r = true_positives / (y_test == label).sum()
+    print("class", label, round(2 * p * r / (p + r), 2))`,
+              test: CHECK.uses("for ", "Loop over both classes"),
+            },
+          ],
+        },
+      },
+      {
+        id: "naive-bayes",
+        title: "Naive Bayes",
+        points: [
+          "Conditional probability `P(A | B)` is the chance of A given that B happened: the cases where both happen, divided by the cases where B happens.",
+          "Bayes' rule flips the condition: `P(A | B) = P(B | A) * P(A) / P(B)`. In the course's example, a test with 99% sensitivity and 5% false positives, for a disease 10% of people have, gives only a 68.75% chance of disease after a positive test.",
+          "Naive Bayes picks the class with the highest posterior: the prior `P(class)` times the likelihood of each feature given the class. It's 'naive' because it assumes the features are independent of each other.",
+          "`GaussianNB()` assumes each feature is normally distributed within each class. On MAGIC the course gets about 72%: worse than KNN.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Probability from a table",
+              prompt: "In the course's table, 531 people with COVID tested positive, out of 551 positive tests in total. Print P(COVID | positive test) rounded to 3.",
+              starter: py`
+covid_and_positive = 531
+positive_tests = 551
+
+# Print P(COVID | positive)
+`,
+              solution: py`
+covid_and_positive = 531
+positive_tests = 551
+
+print(round(covid_and_positive / positive_tests, 3))`,
+              test: py`assert __rerun__(covid_and_positive=551) == "1.0", "Compute it from the variables"`,
+            },
+            {
+              title: "Bayes' rule",
+              prompt: "Print P(disease | positive) rounded to 4 with Bayes' rule. P(positive) covers both cases: `p_pos_given_disease * p_disease + p_pos_given_healthy * (1 - p_disease)`.",
+              starter: py`
+p_pos_given_disease = 0.99
+p_pos_given_healthy = 0.05
+p_disease = 0.1
+
+# Print P(disease | positive)
+`,
+              solution: py`
+p_pos_given_disease = 0.99
+p_pos_given_healthy = 0.05
+p_disease = 0.1
+
+p_positive = p_pos_given_disease * p_disease + p_pos_given_healthy * (1 - p_disease)
+print(round(p_pos_given_disease * p_disease / p_positive, 4))`,
+              test: py`assert __rerun__(p_disease=0.5) == "0.9519", "Compute it from the variables: with p_disease = 0.5 it should print 0.9519"`,
+            },
+            {
+              title: "Gaussian naive Bayes",
+              prompt: "Fit `GaussianNB()` on the training set as `nb_model` and print its test accuracy (`.score`) rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.naive_bayes import GaussianNB
+
+# nb_model = ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.naive_bayes import GaussianNB
+
+nb_model = GaussianNB().fit(X_train, y_train)
+print(round(nb_model.score(X_test, y_test), 3))`,
+              test: CHECK.model("nb_model", "GaussianNB"),
+            },
+          ],
+          intermediate: [
+            {
+              title: "A bayes() function",
+              prompt: "Write `bayes(p_b_given_a, p_a, p_b)` that returns P(A | B). Use it for the disease example, where P(positive) is `0.99 * 0.1 + 0.05 * 0.9`, and print the answer rounded to 4.",
+              starter: py`
+# def bayes(p_b_given_a, p_a, p_b): ...
+`,
+              solution: py`
+def bayes(p_b_given_a, p_a, p_b):
+    return p_b_given_a * p_a / p_b
+
+
+print(round(bayes(0.99, 0.1, 0.99 * 0.1 + 0.05 * 0.9), 4))`,
+              test: all(
+                CHECK.defines("bayes"),
+                py`assert abs(bayes(0.5, 0.2, 0.25) - 0.4) < 1e-9, "bayes(0.5, 0.2, 0.25) should be 0.4"`,
+              ),
+            },
+            {
+              title: "Class priors",
+              prompt: "The prior is how common each class is in the training set. Print the shares of 0s and 1s in `y_train` on one line, each rounded to 3, then `nb_model.class_prior_.round(3)`: the model learned the same numbers.",
+              starter: py`${MAGIC_READY}
+from sklearn.naive_bayes import GaussianNB
+
+nb_model = GaussianNB().fit(X_train, y_train)
+
+# Print the two shares, then the model's priors
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.naive_bayes import GaussianNB
+
+nb_model = GaussianNB().fit(X_train, y_train)
+
+print(round((y_train == 0).mean(), 3), round((y_train == 1).mean(), 3))
+print(nb_model.class_prior_.round(3))`,
+              test: CHECK.uses("class_prior_", "Print nb_model.class_prior_ too"),
+            },
+            {
+              title: "How sure is the model?",
+              prompt: "`predict_proba` gives each class's probability. Print the gamma probability (column 1) of the first 5 test events rounded to 2, then the model's predictions for them.",
+              starter: py`${MAGIC_READY}
+from sklearn.naive_bayes import GaussianNB
+
+nb_model = GaussianNB().fit(X_train, y_train)
+
+# Print the gamma probabilities, then the predictions
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.naive_bayes import GaussianNB
+
+nb_model = GaussianNB().fit(X_train, y_train)
+
+print(nb_model.predict_proba(X_test[:5])[:, 1].round(2))
+print(nb_model.predict(X_test[:5]))`,
+              test: CHECK.uses("predict_proba", "Use predict_proba"),
+            },
+          ],
+          advanced: [
+            {
+              title: "Naive Bayes by hand",
+              prompt: "For each class (`yes`, `no`), score `new_day` as prior × P(outlook | class) × P(windy | class), counted from `days`. Print `yes` and `no` lines with their scores rounded to 3, then `predicted:` and the higher-scoring class.",
+              starter: py`
+# Did people play tennis? (outlook, windy, play)
+days = [
+    ("sunny", "no", "yes"),
+    ("sunny", "yes", "no"),
+    ("rainy", "yes", "no"),
+    ("sunny", "no", "yes"),
+    ("cloudy", "no", "yes"),
+    ("rainy", "no", "yes"),
+    ("cloudy", "yes", "yes"),
+    ("rainy", "yes", "no"),
+]
+new_day = ("sunny", "yes")
+
+# Score each class, then predict
+`,
+              solution: py`
+# Did people play tennis? (outlook, windy, play)
+days = [
+    ("sunny", "no", "yes"),
+    ("sunny", "yes", "no"),
+    ("rainy", "yes", "no"),
+    ("sunny", "no", "yes"),
+    ("cloudy", "no", "yes"),
+    ("rainy", "no", "yes"),
+    ("cloudy", "yes", "yes"),
+    ("rainy", "yes", "no"),
+]
+new_day = ("sunny", "yes")
+
+scores = {}
+for label in ("yes", "no"):
+    rows = [day for day in days if day[2] == label]
+    prior = len(rows) / len(days)
+    p_outlook = sum(1 for day in rows if day[0] == new_day[0]) / len(rows)
+    p_windy = sum(1 for day in rows if day[1] == new_day[1]) / len(rows)
+    scores[label] = prior * p_outlook * p_windy
+    print(label, round(scores[label], 3))
+print("predicted:", max(scores, key=scores.get))`,
+              test: py`assert __rerun__(new_day=("cloudy", "no")).splitlines()[-1] == "predicted: yes", "Score from the data: a calm, cloudy day should predict yes"`,
+            },
+            {
+              title: "Naive Bayes vs KNN",
+              prompt: "Fit KNN (k = 5) and Gaussian naive Bayes. Print `knn` and `naive bayes` lines with each test accuracy rounded to 3, then `better:` and the name of the more accurate one.",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.naive_bayes import GaussianNB
+
+# Fit both, print both, then the better one
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.naive_bayes import GaussianNB
+
+scores = {
+    "knn": KNeighborsClassifier(n_neighbors=5).fit(X_train, y_train).score(X_test, y_test),
+    "naive bayes": GaussianNB().fit(X_train, y_train).score(X_test, y_test),
+}
+for name, score in scores.items():
+    print(name, round(score, 3))
+print("better:", max(scores, key=scores.get))`,
+              test: CHECK.uses("GaussianNB(", "Fit a GaussianNB model"),
+            },
+            {
+              title: "Confident mistakes",
+              prompt: "Find the test events the model gets wrong. For each, print the true label and the probability the model gave its (wrong) prediction, with `round(..., 2)`, like `true 0, confidence 0.97`.",
+              starter: py`${MAGIC_READY}
+from sklearn.naive_bayes import GaussianNB
+
+nb_model = GaussianNB().fit(X_train, y_train)
+
+# Print each mistake with the model's confidence
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.naive_bayes import GaussianNB
+
+nb_model = GaussianNB().fit(X_train, y_train)
+
+proba = nb_model.predict_proba(X_test)
+pred = nb_model.predict(X_test)
+for i in np.flatnonzero(pred != y_test):
+    print(f"true {y_test[i]}, confidence {round(proba[i, pred[i]], 2)}")`,
+              test: CHECK.uses("predict_proba", "Use predict_proba for the confidence"),
+            },
+          ],
+        },
+      },
+      {
+        id: "logistic-regression",
+        title: "Logistic regression",
+        points: [
+          "Logistic regression fits an S-shaped sigmoid, `1 / (1 + e^(-x))`, instead of a straight line, so its output is a probability between 0 and 1.",
+          "Underneath, it models the log-odds `ln(p / (1 - p))` as a linear function of the features. A probability above 0.5 means the positive class.",
+          "One feature is simple logistic regression; several features make multiple logistic regression.",
+          "`LogisticRegression()` adds an L2 penalty by default, which keeps the weights small (`C` sets the strength: smaller `C` means a stronger penalty). The course gets about 77% on MAGIC: better than naive Bayes, below KNN.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "The sigmoid",
+              prompt: "Write `sigmoid(x)` = `1 / (1 + math.exp(-x))` and print it for -2, 0 and 2, rounded to 3, one per line.",
+              starter: py`
+import math
+
+# def sigmoid(x): ...
+`,
+              solution: py`
+import math
+
+
+def sigmoid(x):
+    return 1 / (1 + math.exp(-x))
+
+
+for x in (-2, 0, 2):
+    print(round(sigmoid(x), 3))`,
+              test: all(
+                CHECK.defines("sigmoid"),
+                py`assert abs(sigmoid(1) - 0.7311) < 1e-3, "sigmoid(1) should be about 0.731"`,
+              ),
+            },
+            {
+              title: "Fit logistic regression",
+              prompt: "Fit `LogisticRegression()` on the training set as `lg_model` and print its test accuracy rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+# lg_model = ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+print(round(lg_model.score(X_test, y_test), 3))`,
+              test: CHECK.model("lg_model", "LogisticRegression"),
+            },
+            {
+              title: "Odds and log-odds",
+              prompt: "For probability `p`, print the odds `p / (1 - p)` rounded to 2, then the log-odds `math.log(odds)` rounded to 3.",
+              starter: py`
+import math
+
+p = 0.8
+
+# odds = ...
+`,
+              solution: py`
+import math
+
+p = 0.8
+
+odds = p / (1 - p)
+print(round(odds, 2))
+print(round(math.log(odds), 3))`,
+              test: py`assert __rerun__(p=0.5) == "1.0\n0.0", "With p = 0.5 the odds are 1.0 and the log-odds 0.0"`,
+            },
+          ],
+          intermediate: [
+            {
+              title: "Probabilities to classes",
+              prompt: "Get the gamma probabilities with `lg_model.predict_proba(X_test)[:, 1]`, turn them into classes yourself with a 0.5 threshold (store them in `manual`), and print whether they equal `lg_model.predict(X_test)` with `np.array_equal`.",
+              starter: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+# manual = ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+proba = lg_model.predict_proba(X_test)[:, 1]
+manual = (proba > 0.5).astype(int)
+print(np.array_equal(manual, lg_model.predict(X_test)))`,
+              test: py`assert np.array_equal(manual, lg_model.predict(X_test)), "manual should be the 0/1 classes from the probabilities"`,
+            },
+            {
+              title: "Which features matter?",
+              prompt: "Print each feature name (`df.columns[:-1]`) with its weight from `lg_model.coef_[0]`, rounded to 2, one per line. A positive weight pushes towards gamma.",
+              starter: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+# Print each feature with its weight
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+for name, weight in zip(df.columns[:-1], lg_model.coef_[0]):
+    print(name, round(weight, 2))`,
+              test: CHECK.uses("coef_", "Read the weights from lg_model.coef_"),
+            },
+            {
+              title: "Regularisation strength",
+              prompt: "Fit `LogisticRegression(C=c)` for C = 0.01, 1 and 100, and print each C with its validation accuracy rounded to 3. A small C forces small weights.",
+              starter: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+# for c in (0.01, 1, 100): ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+for c in (0.01, 1, 100):
+    model = LogisticRegression(C=c).fit(X_train, y_train)
+    print(c, round(model.score(X_valid, y_valid), 3))`,
+              test: CHECK.uses("X_valid", "Score on the validation set"),
+            },
+          ],
+          advanced: [
+            {
+              title: "Probabilities by hand",
+              prompt: "Compute the gamma probabilities yourself from the weights: the sigmoid of `X_test @ lg_model.coef_[0] + lg_model.intercept_[0]`. Store them in `probs` and print the first 5 rounded to 3. They equal `predict_proba`.",
+              starter: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+# probs = ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+z = X_test @ lg_model.coef_[0] + lg_model.intercept_[0]
+probs = 1 / (1 + np.exp(-z))
+print(probs[:5].round(3))`,
+              test: all(
+                CHECK.avoids("predict_proba", "Compute it from coef_ and intercept_ yourself"),
+                py`assert np.allclose(probs, lg_model.predict_proba(X_test)[:, 1]), "probs should equal the model's gamma probabilities"`,
+              ),
+            },
+            {
+              title: "Move the threshold",
+              prompt: "Raising the threshold makes the model more careful about calling something a gamma. For thresholds 0.5 and 0.8, print the threshold, how many test events are predicted gamma, and the gamma precision (`precision_score`) rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import precision_score
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+# for threshold in (0.5, 0.8): ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import precision_score
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+proba = lg_model.predict_proba(X_test)[:, 1]
+for threshold in (0.5, 0.8):
+    pred = (proba > threshold).astype(int)
+    print(threshold, pred.sum(), round(precision_score(y_test, pred), 3))`,
+              test: CHECK.uses("precision_score(", "Use precision_score"),
+            },
+            {
+              title: "A brand-new event",
+              prompt: "A new event arrives: fLength 30, fWidth 12, fSize 2.6, fAlpha 8, fDist 150. Put it in a one-row DataFrame with the feature columns, scale it with the same `scaler`, then print the gamma probability rounded to 3 and the predicted class.",
+              starter: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+# event = pd.DataFrame(...)
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.linear_model import LogisticRegression
+
+lg_model = LogisticRegression().fit(X_train, y_train)
+
+event = pd.DataFrame([[30, 12, 2.6, 8, 150]], columns=df.columns[:-1])
+x = scaler.transform(event)
+print(round(lg_model.predict_proba(x)[0, 1], 3))
+print(lg_model.predict(x)[0])`,
+              test: CHECK.uses("scaler.transform", "Scale the event with the same scaler"),
+            },
+          ],
+        },
+      },
+      {
+        id: "svm",
+        title: "Support vector machines",
+        points: [
+          "An SVM finds the line (in 2-D) or hyperplane (in more dimensions) that separates two classes with the widest margin. The points on the edge of the margin are the support vectors.",
+          "A point is classified by the side it falls on: the sign of `w · x + b`.",
+          "SVMs are sensitive to outliers, because one point near the boundary can move the margin.",
+          "The kernel trick: when no straight line separates the classes, map the data to more dimensions (for example `x → (x, x²)`) where one does. `SVC()` uses the RBF kernel by default.",
+          "In the course the SVM is the best of the classic models on MAGIC, at about 87% accuracy.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Fit an SVM",
+              prompt: "Fit `SVC()` on the training set as `svm_model` and print its test accuracy rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.svm import SVC
+
+# svm_model = ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.svm import SVC
+
+svm_model = SVC().fit(X_train, y_train)
+print(round(svm_model.score(X_test, y_test), 3))`,
+              test: CHECK.model("svm_model", "SVC"),
+            },
+            {
+              title: "Which side of the line?",
+              prompt: "A linear classifier puts point `x` on side `+1` when `w · x + b` is positive and `-1` otherwise. Print each point with its side, like `(1, 0) +1`.",
+              starter: py`
+w = (2, -1)
+b = -1
+points = [(1, 0), (0, 2), (3, 4), (1, 1)]
+
+# for point in points: ...
+`,
+              solution: py`
+w = (2, -1)
+b = -1
+points = [(1, 0), (0, 2), (3, 4), (1, 1)]
+
+for point in points:
+    score = w[0] * point[0] + w[1] * point[1] + b
+    print(point, "+1" if score > 0 else "-1")`,
+              test: py`assert __rerun__(b=-10).split("\n") == [f"{p} -1" for p in points], "Compute each side from w and b"`,
+            },
+            {
+              title: "The kernel trick",
+              prompt: "Class 0 sits in the middle of the line, so no single cut separates the classes. Map each x to `(x, x ** 2)` and print the new points as a list. Then print whether every class-1 point has `x ** 2` above 2 and every class-0 point below 2: in 2-D a straight line now splits them.",
+              starter: py`
+xs = [-3, -2, -1, 0, 1, 2, 3]
+labels = [1, 1, 0, 0, 0, 1, 1]
+
+# mapped = ...
+`,
+              solution: py`
+xs = [-3, -2, -1, 0, 1, 2, 3]
+labels = [1, 1, 0, 0, 0, 1, 1]
+
+mapped = [(x, x ** 2) for x in xs]
+print(mapped)
+print(all((x2 > 2) == (label == 1) for (x, x2), label in zip(mapped, labels)))`,
+              test: py`assert mapped == [(x, x ** 2) for x in xs], "mapped should hold (x, x ** 2) for every x"`,
+            },
+          ],
+          intermediate: [
+            {
+              title: "Report for the SVM",
+              prompt: "Print the classification report for the SVM's test predictions and compare it with KNN's.",
+              starter: py`${MAGIC_READY}
+from sklearn.svm import SVC
+from sklearn.metrics import classification_report
+
+svm_model = SVC().fit(X_train, y_train)
+
+# Print the report
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.svm import SVC
+from sklearn.metrics import classification_report
+
+svm_model = SVC().fit(X_train, y_train)
+
+print(classification_report(y_test, svm_model.predict(X_test)))`,
+              test: CHECK.uses("classification_report(", "Use classification_report"),
+            },
+            {
+              title: "Count the support vectors",
+              prompt: "Only the support vectors decide the boundary. Print `svm_model.n_support_` (support vectors per class), then their total.",
+              starter: py`${MAGIC_READY}
+from sklearn.svm import SVC
+
+svm_model = SVC().fit(X_train, y_train)
+
+# Print the support vectors per class, then the total
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.svm import SVC
+
+svm_model = SVC().fit(X_train, y_train)
+
+print(svm_model.n_support_)
+print(svm_model.n_support_.sum())`,
+              test: CHECK.uses("n_support_", "Use svm_model.n_support_"),
+            },
+            {
+              title: "Linear or RBF?",
+              prompt: "Fit `SVC(kernel='linear')` and `SVC(kernel='rbf')` and print each kernel name with its validation accuracy rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.svm import SVC
+
+# for kernel in ("linear", "rbf"): ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.svm import SVC
+
+for kernel in ("linear", "rbf"):
+    model = SVC(kernel=kernel).fit(X_train, y_train)
+    print(kernel, round(model.score(X_valid, y_valid), 3))`,
+              test: CHECK.uses("X_valid", "Score on the validation set"),
+            },
+          ],
+          advanced: [
+            {
+              title: "The width of the margin",
+              prompt: "Fit `SVC(kernel='linear', C=1000)` (a large C means a hard margin) on this tiny dataset as `model`. The margin is `2 / ||w||` with `w = model.coef_[0]`. Print `w` rounded to 2, the margin (`np.linalg.norm`) rounded to 3, then `model.support_vectors_`.",
+              starter: py`
+import numpy as np
+from sklearn.svm import SVC
+
+X = np.array([[1, 1], [2, 1], [1, 2], [4, 4], [5, 4], [4, 5]])
+y = np.array([0, 0, 0, 1, 1, 1])
+
+# model = ...
+`,
+              solution: py`
+import numpy as np
+from sklearn.svm import SVC
+
+X = np.array([[1, 1], [2, 1], [1, 2], [4, 4], [5, 4], [4, 5]])
+y = np.array([0, 0, 0, 1, 1, 1])
+
+model = SVC(kernel="linear", C=1000).fit(X, y)
+w = model.coef_[0]
+print(w.round(2))
+print(round(2 / np.linalg.norm(w), 3))
+print(model.support_vectors_)`,
+              test: CHECK.model("model", "SVC"),
+            },
+            {
+              title: "Compare the four models",
+              prompt: "Put KNN (k = 5), Gaussian naive Bayes, logistic regression and `SVC()` in a dict `{name: model}`. In one loop, fit each and print its name with its test accuracy rounded to 3; then print `best:` and the best model's name.",
+              starter: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.naive_bayes import GaussianNB
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import SVC
+
+# models = {"knn": ..., ...}
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.naive_bayes import GaussianNB
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import SVC
+
+models = {
+    "knn": KNeighborsClassifier(n_neighbors=5),
+    "naive bayes": GaussianNB(),
+    "logistic regression": LogisticRegression(),
+    "svm": SVC(),
+}
+scores = {}
+for name, model in models.items():
+    scores[name] = model.fit(X_train, y_train).score(X_test, y_test)
+    print(name, round(scores[name], 3))
+print("best:", max(scores, key=scores.get))`,
+              test: py`assert isinstance(models, dict) and len(models) == 4, "Put the four models in a dict called models"`,
+            },
+            {
+              title: "Why scaling matters",
+              prompt: "Train `SVC()` on the unscaled features (`train.iloc[:, :-1]`, scored on `test.iloc[:, :-1]`) and on the scaled ones. Print `unscaled` and `scaled` lines with each test accuracy rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.svm import SVC
+
+# Compare unscaled and scaled
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.svm import SVC
+
+raw = SVC().fit(train.iloc[:, :-1], y_train)
+print("unscaled", round(raw.score(test.iloc[:, :-1], y_test), 3))
+scaled = SVC().fit(X_train, y_train)
+print("scaled", round(scaled.score(X_test, y_test), 3))`,
+              test: CHECK.uses("iloc", "Train one model on the unscaled columns"),
+            },
+          ],
+        },
+      },
+      {
+        id: "neural-networks",
+        title: "Neural networks",
+        points: [
+          "A neuron multiplies each input by a weight, adds them up with a bias, and passes the sum through an activation function. Layers of neurons feed into each other.",
+          "Without a non-linear activation (sigmoid, tanh, ReLU `max(0, x)`), stacked layers collapse into a single linear model.",
+          "Training: compute the loss, use backpropagation to get each weight's gradient, then step against it with `w = w - learning_rate * gradient` (gradient descent). An epoch is one pass over the training data.",
+          "The course builds the network in TensorFlow/Keras: `Dense(32, activation='relu')` layers with `Dropout`, a sigmoid output, the Adam optimizer and binary cross-entropy, then grid-searches nodes, dropout, learning rate and batch size, keeping the lowest validation loss.",
+          "TensorFlow doesn't run in the browser, so here scikit-learn's `MLPClassifier(hidden_layer_sizes=(32, 32))` plays its part: the same ReLU layers and Adam optimizer.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "One neuron",
+              prompt: "Compute the neuron's weighted sum plus bias, then apply ReLU (`max(0, total)`). Print the sum rounded to 2, then the output rounded to 2.",
+              starter: py`
+inputs = [0.5, -1.2, 3.0]
+weights = [0.8, 0.1, -0.4]
+bias = 1.5
+
+# total = ...
+`,
+              solution: py`
+inputs = [0.5, -1.2, 3.0]
+weights = [0.8, 0.1, -0.4]
+bias = 1.5
+
+total = sum(x * w for x, w in zip(inputs, weights)) + bias
+print(round(total, 2))
+print(round(max(0, total), 2))`,
+              test: py`assert __rerun__(bias=-5).split("\n")[-1] in ("0", "0.0"), "ReLU should turn a negative sum into 0"`,
+            },
+            {
+              title: "Activation functions",
+              prompt: "Print three arrays, one per line: ReLU (`np.maximum(0, values)`), sigmoid and tanh (`np.tanh`) of `values`, each rounded to 3.",
+              starter: py`
+import numpy as np
+
+values = np.array([-2.0, 0.0, 1.5])
+
+# Print ReLU, sigmoid and tanh
+`,
+              solution: py`
+import numpy as np
+
+values = np.array([-2.0, 0.0, 1.5])
+
+print(np.maximum(0, values).round(3))
+print((1 / (1 + np.exp(-values))).round(3))
+print(np.tanh(values).round(3))`,
+              test: CHECK.uses("tanh", "Use np.tanh for the third line"),
+            },
+            {
+              title: "A small network",
+              prompt: "Fit `MLPClassifier(hidden_layer_sizes=(32, 32), max_iter=1000, random_state=0)` (two ReLU layers of 32 like the course's) as `nn_model`, and print its test accuracy rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.neural_network import MLPClassifier
+
+# nn_model = ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neural_network import MLPClassifier
+
+nn_model = MLPClassifier(hidden_layer_sizes=(32, 32), max_iter=1000, random_state=0)
+nn_model.fit(X_train, y_train)
+print(round(nn_model.score(X_test, y_test), 3))`,
+              test: all(
+                CHECK.model("nn_model", "MLPClassifier"),
+                py`assert nn_model.hidden_layer_sizes == (32, 32), "Use two hidden layers of 32"`,
+              ),
+            },
+          ],
+          intermediate: [
+            {
+              title: "Gradient descent",
+              prompt: "Minimise `loss(w) = (w - 3) ** 2`, whose gradient is `2 * (w - 3)`. Start at `w = 0` and take 25 steps of `w = w - learning_rate * gradient`, printing `w` rounded to 3 after every 5th step.",
+              starter: py`
+w = 0
+learning_rate = 0.1
+
+# for step in range(1, 26): ...
+`,
+              solution: py`
+w = 0
+learning_rate = 0.1
+
+for step in range(1, 26):
+    w = w - learning_rate * 2 * (w - 3)
+    if step % 5 == 0:
+        print(round(w, 3))`,
+              test: py`assert __rerun__(learning_rate=0.5).split() == ["3.0"] * 5, "With learning_rate 0.5 it should jump straight to 3.0"`,
+            },
+            {
+              title: "A layer with NumPy",
+              prompt: "A dense layer computes `X @ W + b` for every sample at once, then applies ReLU. Print the layer's output (3 samples × 3 neurons) rounded to 2.",
+              starter: py`
+import numpy as np
+
+X = np.array([[1.0, 2.0], [0.5, -1.0], [-1.5, 0.5]])
+W = np.array([[0.2, -0.5, 1.0], [0.4, 0.3, -0.2]])
+b = np.array([0.1, 0.0, -0.3])
+
+# Print the layer's output
+`,
+              solution: py`
+import numpy as np
+
+X = np.array([[1.0, 2.0], [0.5, -1.0], [-1.5, 0.5]])
+W = np.array([[0.2, -0.5, 1.0], [0.4, 0.3, -0.2]])
+b = np.array([0.1, 0.0, -0.3])
+
+print(np.maximum(0, X @ W + b).round(2))`,
+              test: CHECK.uses("@", "Multiply with the @ operator"),
+            },
+            {
+              title: "Watch the loss fall",
+              prompt: "Like the course's loss plots, check training progress: print how many epochs `nn_model` ran (`n_iter_`), then the first and last values of `nn_model.loss_curve_`, each rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.neural_network import MLPClassifier
+
+nn_model = MLPClassifier(hidden_layer_sizes=(32, 32), max_iter=1000, random_state=0)
+nn_model.fit(X_train, y_train)
+
+# Print the epochs, the first loss and the last loss
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neural_network import MLPClassifier
+
+nn_model = MLPClassifier(hidden_layer_sizes=(32, 32), max_iter=1000, random_state=0)
+nn_model.fit(X_train, y_train)
+
+print(nn_model.n_iter_)
+print(round(nn_model.loss_curve_[0], 3))
+print(round(nn_model.loss_curve_[-1], 3))`,
+              test: CHECK.uses("loss_curve_", "Read nn_model.loss_curve_"),
+            },
+          ],
+          advanced: [
+            {
+              title: "Train a neuron",
+              prompt: "Train one sigmoid neuron with NumPy. Start with `w = np.zeros(5)` and `b = 0.0`, then repeat 300 times: `p = 1 / (1 + np.exp(-(X_train @ w + b)))`, `w -= 0.5 * X_train.T @ (p - y_train) / len(y_train)` and `b -= 0.5 * np.mean(p - y_train)`. Print the final training binary cross-entropy and the test accuracy (0.5 threshold), each rounded to 3.",
+              starter: py`${MAGIC_READY}
+w = np.zeros(5)
+b = 0.0
+
+# for epoch in range(300): ...
+`,
+              solution: py`${MAGIC_READY}
+w = np.zeros(5)
+b = 0.0
+
+for epoch in range(300):
+    p = 1 / (1 + np.exp(-(X_train @ w + b)))
+    w -= 0.5 * X_train.T @ (p - y_train) / len(y_train)
+    b -= 0.5 * np.mean(p - y_train)
+
+p = 1 / (1 + np.exp(-(X_train @ w + b)))
+loss = -np.mean(y_train * np.log(p) + (1 - y_train) * np.log(1 - p))
+print(round(loss, 3))
+test_pred = (1 / (1 + np.exp(-(X_test @ w + b))) > 0.5).astype(int)
+print(round((test_pred == y_test).mean(), 3))`,
+              test: py`assert w.shape == (5,) and np.abs(w).sum() > 0, "Train w, one weight per feature"`,
+            },
+            {
+              title: "Grid search",
+              prompt: "Like the course, try every combination of nodes (16, 32) and learning rate (0.01, 0.005) with `MLPClassifier(hidden_layer_sizes=(nodes, nodes), learning_rate_init=lr, max_iter=1000, random_state=0)`. Print each `nodes lr` pair with its validation accuracy rounded to 3, then `best:` with the best pair (the first one on a tie) and `test:` with its test accuracy rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.neural_network import MLPClassifier
+
+# for nodes in (16, 32): for lr in (0.01, 0.005): ...
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neural_network import MLPClassifier
+
+best, best_score, best_model = None, -1, None
+for nodes in (16, 32):
+    for lr in (0.01, 0.005):
+        model = MLPClassifier(hidden_layer_sizes=(nodes, nodes), learning_rate_init=lr,
+                              max_iter=1000, random_state=0).fit(X_train, y_train)
+        score = model.score(X_valid, y_valid)
+        print(nodes, lr, round(score, 3))
+        if score > best_score:
+            best, best_score, best_model = (nodes, lr), score, model
+print("best:", *best)
+print("test:", round(best_model.score(X_test, y_test), 3))`,
+              test: CHECK.uses("X_valid", "Pick the best combination on the validation set"),
+            },
+            {
+              title: "Early stopping",
+              prompt: "`MLPClassifier(..., early_stopping=True, validation_fraction=0.2)` holds back 20% of the training data and stops when its score stops improving, like the course's `validation_split=0.2`. Fit one with `hidden_layer_sizes=(32, 32), max_iter=1000, random_state=0` and print `n_iter_`, `best_validation_score_` rounded to 3, and the test accuracy rounded to 3.",
+              starter: py`${MAGIC_READY}
+from sklearn.neural_network import MLPClassifier
+
+# nn_model = MLPClassifier(..., early_stopping=True, validation_fraction=0.2)
+`,
+              solution: py`${MAGIC_READY}
+from sklearn.neural_network import MLPClassifier
+
+nn_model = MLPClassifier(hidden_layer_sizes=(32, 32), max_iter=1000, random_state=0,
+                         early_stopping=True, validation_fraction=0.2)
+nn_model.fit(X_train, y_train)
+print(nn_model.n_iter_)
+print(round(nn_model.best_validation_score_, 3))
+print(round(nn_model.score(X_test, y_test), 3))`,
+              test: py`assert nn_model.early_stopping, "Turn on early_stopping"`,
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "ml-regression",
+    title: "Regression",
+    concepts: [
+      {
+        id: "linear-regression",
+        title: "Linear regression",
+        points: [
+          "Linear regression fits a line `ŷ = b0 + b1·x` through the data. With several features it's `ŷ = b0 + b1·x1 + b2·x2 + ...` (multiple linear regression).",
+          "A residual (error) is `y - ŷ`, the vertical distance from a point to the line. The best-fit line makes the sum of squared residuals as small as possible.",
+          "Its assumptions: a linear relationship, independent samples, normally distributed residuals, and homoscedasticity (residuals spread evenly along the line).",
+          "Metrics: MAE (mean absolute error, in the label's units), MSE (mean squared error, punishes big misses), RMSE (the square root of MSE, back in the label's units) and R² (`1 - RSS / TSS`: the share of variance explained; 1 is perfect, 0 is no better than predicting the mean).",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Residuals",
+              prompt: "Print the residuals `y - ŷ` for these bike counts as a list.",
+              starter: py`
+y = [520, 610, 480, 700]
+y_hat = [500, 640, 470, 690]
+
+# residuals = ...
+`,
+              solution: py`
+y = [520, 610, 480, 700]
+y_hat = [500, 640, 470, 690]
+
+residuals = [actual - predicted for actual, predicted in zip(y, y_hat)]
+print(residuals)`,
+              test: py`assert __rerun__(y_hat=[520, 610, 480, 700]) == "[0, 0, 0, 0]", "Perfect predictions should leave residuals of 0"`,
+            },
+            {
+              title: "Predict with a line",
+              prompt: "This line was fitted to noon rentals: `bikes = b0 + b1 * temperature`. Print the predicted bikes for each temperature, one per line.",
+              starter: py`
+b0 = 330.0
+b1 = 28.5
+temperatures = [-5, 0, 10, 25]
+
+# for t in temperatures: ...
+`,
+              solution: py`
+b0 = 330.0
+b1 = 28.5
+temperatures = [-5, 0, 10, 25]
+
+for t in temperatures:
+    print(b0 + b1 * t)`,
+              test: py`assert __rerun__(b1=0.0).split() == ["330.0"] * 4, "Use b0 and b1 from the variables"`,
+            },
+            {
+              title: "MAE, MSE and RMSE",
+              prompt: "Print the MAE, the MSE and the RMSE of `y_hat`, each rounded to 2, one per line.",
+              starter: py`
+import math
+
+y = [520, 610, 480, 700]
+y_hat = [500, 640, 470, 690]
+
+# mae = ..., mse = ..., rmse = ...
+`,
+              solution: py`
+import math
+
+y = [520, 610, 480, 700]
+y_hat = [500, 640, 470, 690]
+
+errors = [actual - predicted for actual, predicted in zip(y, y_hat)]
+mae = sum(abs(e) for e in errors) / len(errors)
+mse = sum(e ** 2 for e in errors) / len(errors)
+rmse = math.sqrt(mse)
+print(round(mae, 2))
+print(round(mse, 2))
+print(round(rmse, 2))`,
+              test: py`assert __rerun__(y_hat=[520, 610, 480, 700]).split() == ["0.0"] * 3, "Perfect predictions should give 0.0 for all three"`,
+            },
+          ],
+          intermediate: [
+            {
+              title: "R² by hand",
+              prompt: "R² = 1 - RSS / TSS, where RSS sums the squared residuals and TSS sums the squared distances of `y` from its mean. Print R² rounded to 3.",
+              starter: py`
+y = [520, 610, 480, 700]
+y_hat = [500, 640, 470, 690]
+
+# rss = ..., tss = ...
+`,
+              solution: py`
+y = [520, 610, 480, 700]
+y_hat = [500, 640, 470, 690]
+
+mean = sum(y) / len(y)
+rss = sum((actual - predicted) ** 2 for actual, predicted in zip(y, y_hat))
+tss = sum((actual - mean) ** 2 for actual in y)
+print(round(1 - rss / tss, 3))`,
+              test: py`assert __rerun__(y_hat=[577.5] * 4) == "0.0", "Predicting the mean every time should give R² 0.0"`,
+            },
+            {
+              title: "Fit a line by hand",
+              prompt: "The least-squares line has slope `sum((x - x̄) * (y - ȳ)) / sum((x - x̄) ** 2)` and intercept `ȳ - slope * x̄`. Print the slope, then the intercept, each rounded to 2.",
+              starter: py`
+x = [2, 8, 15, 22, 30]
+y = [380, 560, 750, 980, 1200]
+
+# slope = ..., intercept = ...
+`,
+              solution: py`
+x = [2, 8, 15, 22, 30]
+y = [380, 560, 750, 980, 1200]
+
+x_mean = sum(x) / len(x)
+y_mean = sum(y) / len(y)
+slope = sum((a - x_mean) * (b - y_mean) for a, b in zip(x, y)) / sum((a - x_mean) ** 2 for a in x)
+intercept = y_mean - slope * x_mean
+print(round(slope, 2))
+print(round(intercept, 2))`,
+              test: py`assert __rerun__(y=[5, 17, 31, 45, 61]).split() == ["2.0", "1.0"], "For y = 2x + 1 the slope should be 2.0 and the intercept 1.0"`,
+            },
+            {
+              title: "Compare candidate lines",
+              prompt: "Each line in `lines` is `(b0, b1)`. Print every line's name with its MSE on the data rounded to 1, then `best:` and the name of the line with the lowest MSE. Training picks the line the same way.",
+              starter: py`
+x = [2, 8, 15, 22, 30]
+y = [380, 560, 750, 980, 1200]
+lines = {"steep": (300, 32), "flat": (500, 20), "middle": (320, 29)}
+
+# for name, (b0, b1) in lines.items(): ...
+`,
+              solution: py`
+x = [2, 8, 15, 22, 30]
+y = [380, 560, 750, 980, 1200]
+lines = {"steep": (300, 32), "flat": (500, 20), "middle": (320, 29)}
+
+mses = {}
+for name, (b0, b1) in lines.items():
+    mses[name] = sum((b - (b0 + b1 * a)) ** 2 for a, b in zip(x, y)) / len(x)
+    print(name, round(mses[name], 1))
+print("best:", min(mses, key=mses.get))`,
+              test: py`assert __rerun__(lines={"zero": (0, 0), "good": (320, 29)}).split("\n")[-1] == "best: good", "Pick the line with the lowest MSE"`,
+            },
+          ],
+          advanced: [
+            {
+              title: "A metrics function",
+              prompt: "Write `regression_metrics(y, y_hat)` that returns a dict with `mae`, `mse`, `rmse` and `r2`, using NumPy. Print it for the bike example with every value rounded to 3: `{name: round(value, 3) for ...}`.",
+              starter: py`
+import numpy as np
+
+y = np.array([520, 610, 480, 700])
+y_hat = np.array([500, 640, 470, 690])
+
+# def regression_metrics(y, y_hat): ...
+`,
+              solution: py`
+import numpy as np
+
+y = np.array([520, 610, 480, 700])
+y_hat = np.array([500, 640, 470, 690])
+
+
+def regression_metrics(y, y_hat):
+    errors = y - y_hat
+    mse = np.mean(errors ** 2)
+    return {
+        "mae": np.mean(np.abs(errors)),
+        "mse": mse,
+        "rmse": np.sqrt(mse),
+        "r2": 1 - np.sum(errors ** 2) / np.sum((y - y.mean()) ** 2),
+    }
+
+
+print({name: round(value, 3) for name, value in regression_metrics(y, y_hat).items()})`,
+              test: all(
+                CHECK.defines("regression_metrics"),
+                py`
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+_y, _p = np.array([3.0, 5.0, 2.5, 7.0]), np.array([2.5, 5.0, 4.0, 8.0])
+_m = regression_metrics(_y, _p)
+assert abs(_m["mae"] - mean_absolute_error(_y, _p)) < 1e-9, "mae is off"
+assert abs(_m["mse"] - mean_squared_error(_y, _p)) < 1e-9, "mse is off"
+assert abs(_m["rmse"] - mean_squared_error(_y, _p) ** 0.5) < 1e-9, "rmse is off"
+assert abs(_m["r2"] - r2_score(_y, _p)) < 1e-9, "r2 is off"`,
+              ),
+            },
+            {
+              title: "Solve a multiple regression",
+              prompt: "Find `b0`, `b1` (temperature) and `b2` (humidity) for these days. Build `X` from a column of ones, `temp` and `humidity` (`np.column_stack`), solve with `np.linalg.lstsq(X, bikes, rcond=None)[0]` and print the coefficients rounded to 2.",
+              starter: py`
+import numpy as np
+
+temp = np.array([5, 12, 18, 25, 30, 8])
+humidity = np.array([80, 60, 55, 40, 35, 70])
+bikes = np.array([185, 420, 585, 805, 945, 290])
+
+# X = ...
+`,
+              solution: py`
+import numpy as np
+
+temp = np.array([5, 12, 18, 25, 30, 8])
+humidity = np.array([80, 60, 55, 40, 35, 70])
+bikes = np.array([185, 420, 585, 805, 945, 290])
+
+X = np.column_stack((np.ones(len(temp)), temp, humidity))
+coefficients = np.linalg.lstsq(X, bikes, rcond=None)[0]
+print(coefficients.round(2))`,
+              test: py`assert X.shape == (6, 3), "X should have a column of ones, temp and humidity"`,
+            },
+            {
+              title: "One outlier moves the line",
+              prompt: "Squared errors make the line chase outliers. Print the slope of `np.polyfit(x, y, 1)` rounded to 2, then add the point x = 35, y = 300 with `np.append` and print the new slope rounded to 2.",
+              starter: py`
+import numpy as np
+
+x = np.array([2, 8, 15, 22, 30])
+y = np.array([380, 560, 750, 980, 1200])
+
+# slope, intercept = np.polyfit(x, y, 1)
+`,
+              solution: py`
+import numpy as np
+
+x = np.array([2, 8, 15, 22, 30])
+y = np.array([380, 560, 750, 980, 1200])
+
+slope, intercept = np.polyfit(x, y, 1)
+print(round(slope, 2))
+x = np.append(x, 35)
+y = np.append(y, 300)
+slope, intercept = np.polyfit(x, y, 1)
+print(round(slope, 2))`,
+              test: CHECK.uses("polyfit", "Fit the lines with np.polyfit"),
+            },
+          ],
+        },
+      },
+      {
+        id: "bike-regression",
+        title: "Bike rentals with linear regression",
+        points: [
+          "The course predicts Seoul's hourly bike rentals. It drops columns it won't use (date, holiday, seasons), turns `functional` Yes/No into 1/0, and keeps a single hour (noon) to keep the example simple.",
+          "Scatter plots of each feature against the bike count show a clear relationship with temperature; wind, visibility and functional are dropped.",
+          "`LinearRegression().fit(X, y)` learns `coef_` (one slope per feature) and `intercept_`; `.score(X_test, y_test)` returns R².",
+          "With temperature alone the course gets R² ≈ 0.38; with all features, about 0.52. More relevant features usually help.",
+          "scikit-learn wants a 2-D `X`, even for one feature: `df[['temp']]` or `.reshape(-1, 1)`.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Clean the columns",
+              prompt: "Turn `functional` into 1 for `Yes` and 0 otherwise, keep only the noon rows (`hour == 12`) and drop the `hour` column. Print the number of rows, then `df.columns.tolist()`.",
+              starter: py`${BIKES_SETUP}
+# Convert functional, keep noon, drop hour
+`,
+              solution: py`${BIKES_SETUP}
+df["functional"] = (df["functional"] == "Yes").astype(int)
+df = df[df["hour"] == 12].drop(columns="hour")
+print(len(df))
+print(df.columns.tolist())`,
+              test: py`
+assert df["functional"].isin([0, 1]).all(), "functional should hold only 0 and 1"
+assert "hour" not in df.columns, "Drop the hour column"`,
+            },
+            {
+              title: "What moves the bike count?",
+              prompt: "The course plots each feature against the bike count. Print the correlations instead: `df.corr()['bike_count']` without the `bike_count` row itself, sorted from highest to lowest and rounded to 2.",
+              starter: py`${BIKES_SETUP}
+# From the last exercise
+df["functional"] = (df["functional"] == "Yes").astype(int)
+df = df[df["hour"] == 12].drop(columns="hour")
+
+# Print each feature's correlation with bike_count
+`,
+              solution: py`${BIKES_SETUP}
+# From the last exercise
+df["functional"] = (df["functional"] == "Yes").astype(int)
+df = df[df["hour"] == 12].drop(columns="hour")
+
+correlations = df.corr()["bike_count"].drop("bike_count")
+print(correlations.sort_values(ascending=False).round(2))`,
+              test: CHECK.uses("corr(", "Use df.corr()"),
+            },
+            {
+              title: "Temperature only",
+              prompt: "Fit `LinearRegression()` on temperature alone (`train[['temp']]`, a 2-D table) to predict `train['bike_count']`, as `temp_reg`. Print `temp_reg.coef_.round(2)`, then `round(temp_reg.intercept_, 2)`, then the test R² (`.score`) rounded to 3.",
+              starter: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+# temp_reg = ...
+`,
+              solution: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+temp_reg = LinearRegression().fit(train[["temp"]], train["bike_count"])
+print(temp_reg.coef_.round(2))
+print(round(temp_reg.intercept_, 2))
+print(round(temp_reg.score(test[["temp"]], test["bike_count"]), 3))`,
+              test: all(
+                CHECK.model("temp_reg", "LinearRegression"),
+                py`assert temp_reg.coef_.shape == (1,), "Fit on temperature alone"`,
+              ),
+            },
+          ],
+          intermediate: [
+            {
+              title: "Predict a warm day",
+              prompt: "Predict noon rentals at 25°C and at 0°C with `temp_reg`. Pass a DataFrame with a `temp` column, `pd.DataFrame({'temp': [25, 0]})`, and print the predictions rounded to whole bikes with `.round()`.",
+              starter: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+temp_reg = LinearRegression().fit(train[["temp"]], train["bike_count"])
+
+# Predict 25°C and 0°C
+`,
+              solution: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+temp_reg = LinearRegression().fit(train[["temp"]], train["bike_count"])
+
+print(temp_reg.predict(pd.DataFrame({"temp": [25, 0]})).round())`,
+              test: CHECK.uses("predict(", "Use temp_reg.predict"),
+            },
+            {
+              title: "All the features",
+              prompt: "Fit `all_reg` on every column of `train` except `bike_count` (multiple linear regression). Print `temp only` and `all features` lines with each model's test R² rounded to 3.",
+              starter: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+temp_reg = LinearRegression().fit(train[["temp"]], train["bike_count"])
+
+# all_reg = ...
+`,
+              solution: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+temp_reg = LinearRegression().fit(train[["temp"]], train["bike_count"])
+
+features = [c for c in train.columns if c != "bike_count"]
+all_reg = LinearRegression().fit(train[features], train["bike_count"])
+print("temp only", round(temp_reg.score(test[["temp"]], test["bike_count"]), 3))
+print("all features", round(all_reg.score(test[features], test["bike_count"]), 3))`,
+              test: all(
+                CHECK.model("all_reg", "LinearRegression"),
+                py`assert all_reg.coef_.shape == (6,), "Fit on all six features"`,
+              ),
+            },
+            {
+              title: "The get_xy helper",
+              prompt: "Write the course's `get_xy(dataframe, y_label, x_labels=None)`: `X` comes from the `x_labels` columns (every column except `y_label` when it's None), `y` is the label as a column (`reshape(-1, 1)`), and it returns `data, X, y` with `data = np.hstack((X, y))`. Print the three shapes on one line for `get_xy(train, 'bike_count', x_labels=['temp'])`, then for `get_xy(train, 'bike_count')`.",
+              starter: py`${BIKES_READY}
+# def get_xy(dataframe, y_label, x_labels=None): ...
+`,
+              solution: py`${BIKES_READY}
+
+def get_xy(dataframe, y_label, x_labels=None):
+    if x_labels is None:
+        x_labels = [c for c in dataframe.columns if c != y_label]
+    X = dataframe[x_labels].values
+    y = dataframe[y_label].values.reshape(-1, 1)
+    data = np.hstack((X, y))
+    return data, X, y
+
+
+data, X, y = get_xy(train, "bike_count", x_labels=["temp"])
+print(data.shape, X.shape, y.shape)
+data, X, y = get_xy(train, "bike_count")
+print(data.shape, X.shape, y.shape)`,
+              test: all(
+                CHECK.defines("get_xy"),
+                py`assert get_xy(test, "bike_count", ["temp", "rain"])[1].shape == (40, 2), "X should have one column per x_label"`,
+              ),
+            },
+          ],
+          advanced: [
+            {
+              title: "Choose features with validation",
+              prompt: "Compare three feature sets on the validation set: `['temp']`, `['temp', 'humidity']` and all six features. Print each set's size and validation R² rounded to 3 (like `1 0.6`), then `test R2:` with the test R² of the best set, rounded to 3.",
+              starter: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+# feature_sets = [["temp"], ["temp", "humidity"], ...]
+`,
+              solution: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+feature_sets = [["temp"], ["temp", "humidity"], [c for c in train.columns if c != "bike_count"]]
+scores = []
+for features in feature_sets:
+    model = LinearRegression().fit(train[features], train["bike_count"])
+    scores.append(model.score(valid[features], valid["bike_count"]))
+    print(len(features), round(scores[-1], 3))
+best = feature_sets[int(np.argmax(scores))]
+model = LinearRegression().fit(train[best], train["bike_count"])
+print("test R2:", round(model.score(test[best], test["bike_count"]), 3))`,
+              test: CHECK.uses("valid", "Compare the feature sets on the validation set"),
+            },
+            {
+              title: "RMSE in bikes",
+              prompt: "R² has no units; RMSE is in bikes. Print `temp only` and `all features` lines with each model's test RMSE (`mean_squared_error`, then a square root) rounded to 1.",
+              starter: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_squared_error
+
+# Fit both models, then print their test RMSE
+`,
+              solution: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_squared_error
+
+features = [c for c in train.columns if c != "bike_count"]
+for name, columns in (("temp only", ["temp"]), ("all features", features)):
+    model = LinearRegression().fit(train[columns], train["bike_count"])
+    mse = mean_squared_error(test["bike_count"], model.predict(test[columns]))
+    print(name, round(np.sqrt(mse), 1))`,
+              test: CHECK.uses("mean_squared_error(", "Use mean_squared_error"),
+            },
+            {
+              title: "Read the coefficients",
+              prompt: "Fit on all six features and print each feature with its coefficient rounded to 2, largest absolute value first. Each coefficient is the change in bikes for one more unit of that feature, the others held still.",
+              starter: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+# Fit on all features, then print the coefficients by size
+`,
+              solution: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+features = [c for c in train.columns if c != "bike_count"]
+model = LinearRegression().fit(train[features], train["bike_count"])
+for name, coef in sorted(zip(features, model.coef_), key=lambda pair: -abs(pair[1])):
+    print(name, round(coef, 2))`,
+              test: CHECK.uses("coef_", "Read the coefficients from coef_"),
+            },
+          ],
+        },
+      },
+      {
+        id: "regression-neural-net",
+        title: "Regression with neural networks",
+        points: [
+          "A single neuron with no activation computes `w·x + b`: that's linear regression. The course trains one in TensorFlow (a `Normalization` layer, then `Dense(1)`, Adam, mean squared error loss, 1000 epochs) and gets a line close to scikit-learn's.",
+          "The two lines differ slightly: the neuron learns by gradient descent (backpropagation), while `LinearRegression` solves for the best line directly.",
+          "Normalising inputs (mean 0, standard deviation 1) helps gradient descent converge. Too high a learning rate makes the loss blow up instead.",
+          "With hidden ReLU layers (`Dense(32, activation='relu')` twice) the network can fit curves. The course compares test MSE: a neural net can beat linear regression, but isn't guaranteed to.",
+          "Here NumPy trains the single neuron and scikit-learn's `MLPRegressor` stands in for TensorFlow.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Normalise a column",
+              prompt: "Normalise the training temperatures, `(x - mean) / std`, using the Series' own `.mean()` and `.std()`, and store them in `temp_z`. Print `temp_z.head().round(2)`, then `round(temp_z.std(), 3)`.",
+              starter: py`${BIKES_READY}
+# temp_z = ...
+`,
+              solution: py`${BIKES_READY}
+temp_z = (train["temp"] - train["temp"].mean()) / train["temp"].std()
+print(temp_z.head().round(2))
+print(round(temp_z.std(), 3))`,
+              test: py`assert abs(temp_z.mean()) < 1e-9 and abs(temp_z.std() - 1) < 1e-9, "temp_z should have mean 0 and standard deviation 1"`,
+            },
+            {
+              title: "A neuron is a line",
+              prompt: "A neuron with no activation predicts `w * x + b`. With `w = 28.5` and `b = 330`, predict `bike_count` from `temp` for the training rows and print the mean squared error rounded to a whole number (`round(mse)`).",
+              starter: py`${BIKES_READY}
+w = 28.5
+b = 330
+
+# predictions = ...
+`,
+              solution: py`${BIKES_READY}
+w = 28.5
+b = 330
+
+predictions = w * train["temp"] + b
+mse = ((train["bike_count"] - predictions) ** 2).mean()
+print(round(mse))`,
+              test: py`assert __rerun__(w=0).isdigit(), "Compute the MSE from w and b"`,
+            },
+            {
+              title: "Fit an MLPRegressor",
+              prompt: "Fit `MLPRegressor(hidden_layer_sizes=(32, 32), learning_rate_init=0.05, max_iter=2000, random_state=0)` on the scaled training features as `nn_reg` (two ReLU layers of 32, like the course's), and print its test R² rounded to 3.",
+              starter: py`${BIKES_SCALED}
+from sklearn.neural_network import MLPRegressor
+
+# nn_reg = ...
+`,
+              solution: py`${BIKES_SCALED}
+from sklearn.neural_network import MLPRegressor
+
+nn_reg = MLPRegressor(hidden_layer_sizes=(32, 32), learning_rate_init=0.05,
+                      max_iter=2000, random_state=0)
+nn_reg.fit(X_train, y_train)
+print(round(nn_reg.score(X_test, y_test), 3))`,
+              test: CHECK.model("nn_reg", "MLPRegressor"),
+            },
+          ],
+          intermediate: [
+            {
+              title: "One gradient step",
+              prompt: "With `pred = w * x + b`, the MSE gradients are `dw = -2 * mean(x * (y - pred))` and `db = -2 * mean(y - pred)`. Take one step (`w -= lr * dw`, `b -= lr * db`) and print `w` and `b` rounded to 2, on one line.",
+              starter: py`${BIKES_READY}
+x = ((train["temp"] - train["temp"].mean()) / train["temp"].std()).values
+y = train["bike_count"].values
+w, b = 0.0, 0.0
+lr = 0.1
+
+# One gradient descent step
+`,
+              solution: py`${BIKES_READY}
+x = ((train["temp"] - train["temp"].mean()) / train["temp"].std()).values
+y = train["bike_count"].values
+w, b = 0.0, 0.0
+lr = 0.1
+
+pred = w * x + b
+dw = -2 * np.mean(x * (y - pred))
+db = -2 * np.mean(y - pred)
+w -= lr * dw
+b -= lr * db
+print(round(w, 2), round(b, 2))`,
+              test: py`assert __rerun__(lr=0.0) == "0.0 0.0", "With lr = 0 nothing should move"`,
+            },
+            {
+              title: "Train the neuron",
+              prompt: "Repeat the gradient step 1000 times and print `w` and `b` rounded to 1. Then fit `LinearRegression` on the same `x` (as a column, `x.reshape(-1, 1)`) and `y`, and print its `coef_[0]` and `intercept_` rounded to 1: the neuron found the same line.",
+              starter: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+x = ((train["temp"] - train["temp"].mean()) / train["temp"].std()).values
+y = train["bike_count"].values
+w, b = 0.0, 0.0
+lr = 0.1
+
+# for epoch in range(1000): ...
+`,
+              solution: py`${BIKES_READY}
+from sklearn.linear_model import LinearRegression
+
+x = ((train["temp"] - train["temp"].mean()) / train["temp"].std()).values
+y = train["bike_count"].values
+w, b = 0.0, 0.0
+lr = 0.1
+
+for epoch in range(1000):
+    pred = w * x + b
+    w -= lr * -2 * np.mean(x * (y - pred))
+    b -= lr * -2 * np.mean(y - pred)
+print(round(w, 1), round(b, 1))
+line = LinearRegression().fit(x.reshape(-1, 1), y)
+print(round(line.coef_[0], 1), round(line.intercept_, 1))`,
+              test: CHECK.uses("LinearRegression(", "Compare with LinearRegression"),
+            },
+            {
+              title: "Too high a learning rate",
+              prompt: "Train the neuron for 50 steps with `lr = 0.1`, then from scratch with `lr = 1.1`. For each, print the learning rate and the final training MSE rounded to a whole number. With 1.1 every step overshoots further and the loss explodes.",
+              starter: py`${BIKES_READY}
+x = ((train["temp"] - train["temp"].mean()) / train["temp"].std()).values
+y = train["bike_count"].values
+
+# for lr in (0.1, 1.1): ...
+`,
+              solution: py`${BIKES_READY}
+x = ((train["temp"] - train["temp"].mean()) / train["temp"].std()).values
+y = train["bike_count"].values
+
+for lr in (0.1, 1.1):
+    w, b = 0.0, 0.0
+    for epoch in range(50):
+        pred = w * x + b
+        w -= lr * -2 * np.mean(x * (y - pred))
+        b -= lr * -2 * np.mean(y - pred)
+    print(lr, round(np.mean((y - (w * x + b)) ** 2)))`,
+              test: CHECK.uses("for ", "Loop over both learning rates"),
+            },
+          ],
+          advanced: [
+            {
+              title: "Network vs line",
+              prompt: "Fit `LinearRegression` and the `MLPRegressor` from before on the scaled training features. Print `linear` and `neural net` lines with each test MSE rounded to a whole number, then `lower:` and the name of the model with the lower MSE.",
+              starter: py`${BIKES_SCALED}
+from sklearn.linear_model import LinearRegression
+from sklearn.neural_network import MLPRegressor
+from sklearn.metrics import mean_squared_error
+
+# Fit both, then compare their test MSE
+`,
+              solution: py`${BIKES_SCALED}
+from sklearn.linear_model import LinearRegression
+from sklearn.neural_network import MLPRegressor
+from sklearn.metrics import mean_squared_error
+
+models = {
+    "linear": LinearRegression(),
+    "neural net": MLPRegressor(hidden_layer_sizes=(32, 32), learning_rate_init=0.05,
+                               max_iter=2000, random_state=0),
+}
+mses = {}
+for name, model in models.items():
+    model.fit(X_train, y_train)
+    mses[name] = mean_squared_error(y_test, model.predict(X_test))
+    print(name, round(mses[name]))
+print("lower:", min(mses, key=mses.get))`,
+              test: CHECK.uses("MLPRegressor(", "Fit an MLPRegressor"),
+            },
+            {
+              title: "Multiple regression with a neuron",
+              prompt: "The course leaves this one as an exercise: train one neuron on all six scaled features. Start with `w = np.zeros(6)` and `b = 0.0`, then repeat 500 times: `pred = X_train @ w + b`, `w -= 0.05 * -2 * X_train.T @ (y_train - pred) / len(y_train)` and `b -= 0.05 * -2 * np.mean(y_train - pred)`. Print `neuron` and `linear` lines with the test R² (`r2_score`) of the neuron and of `LinearRegression`, rounded to 3.",
+              starter: py`${BIKES_SCALED}
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import r2_score
+
+w = np.zeros(6)
+b = 0.0
+
+# for epoch in range(500): ...
+`,
+              solution: py`${BIKES_SCALED}
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import r2_score
+
+w = np.zeros(6)
+b = 0.0
+
+for epoch in range(500):
+    pred = X_train @ w + b
+    w -= 0.05 * -2 * X_train.T @ (y_train - pred) / len(y_train)
+    b -= 0.05 * -2 * np.mean(y_train - pred)
+print("neuron", round(r2_score(y_test, X_test @ w + b), 3))
+line = LinearRegression().fit(X_train, y_train)
+print("linear", round(r2_score(y_test, line.predict(X_test)), 3))`,
+              test: py`assert w.shape == (6,), "Train one weight per feature"`,
+            },
+            {
+              title: "Predict tomorrow at noon",
+              prompt: "Tomorrow at noon: temp 25, humidity 40, dew_pt_temp 13, radiation 2.5, rain 0, snow 0. Put it in a one-row DataFrame with the `features` columns, scale it with `scaler`, and print `linear` and `neural net` lines with each model's prediction rounded to a whole number of bikes.",
+              starter: py`${BIKES_SCALED}
+from sklearn.linear_model import LinearRegression
+from sklearn.neural_network import MLPRegressor
+
+line = LinearRegression().fit(X_train, y_train)
+nn_reg = MLPRegressor(hidden_layer_sizes=(32, 32), learning_rate_init=0.05,
+                      max_iter=2000, random_state=0).fit(X_train, y_train)
+
+# day = pd.DataFrame(...)
+`,
+              solution: py`${BIKES_SCALED}
+from sklearn.linear_model import LinearRegression
+from sklearn.neural_network import MLPRegressor
+
+line = LinearRegression().fit(X_train, y_train)
+nn_reg = MLPRegressor(hidden_layer_sizes=(32, 32), learning_rate_init=0.05,
+                      max_iter=2000, random_state=0).fit(X_train, y_train)
+
+day = pd.DataFrame([[25, 40, 13, 2.5, 0, 0]], columns=features)
+x = scaler.transform(day)
+print("linear", round(line.predict(x)[0]))
+print("neural net", round(nn_reg.predict(x)[0]))`,
+              test: CHECK.uses("scaler.transform", "Scale the day with the same scaler"),
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "ml-unsupervised",
+    title: "Unsupervised learning",
+    concepts: [
+      {
+        id: "k-means",
+        title: "K-means clustering",
+        points: [
+          "Unsupervised learning has no labels: the model finds structure on its own. Clustering groups similar points.",
+          "K-means: place `k` centroids at random, assign every point to its closest centroid, move each centroid to the mean of its points, and repeat until nothing changes (expectation-maximisation).",
+          "`KMeans(n_clusters=3).fit(X)`, then `labels_` holds each point's cluster. Cluster numbers are arbitrary: cluster 0 isn't class 1.",
+          "The course clusters wheat kernels into the three varieties (Kama, Rosa, Canadian) without looking at the class. Two features such as perimeter and asymmetry already separate them; all seven do better.",
+          "Set `n_init` and `random_state` so the random starts are repeatable.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "The closest centroid",
+              prompt: "For each point, print the point and the index of its nearest centroid (Euclidean distance), like `(2, 1) 0`.",
+              starter: py`
+import math
+
+centroids = [(1, 1), (5, 5), (9, 1)]
+points = [(2, 1), (6, 4), (8, 2), (4, 4)]
+
+# for point in points: ...
+`,
+              solution: py`
+import math
+
+centroids = [(1, 1), (5, 5), (9, 1)]
+points = [(2, 1), (6, 4), (8, 2), (4, 4)]
+
+for point in points:
+    distances = [math.dist(point, c) for c in centroids]
+    print(point, distances.index(min(distances)))`,
+              test: py`assert __rerun__(centroids=[(4, 4), (1, 1), (9, 1)]).split("\n")[3] == "(4, 4) 0", "Compute the distances to the centroids in the list"`,
+            },
+            {
+              title: "Move the centroids",
+              prompt: "After assigning points, each centroid moves to the mean of its points. For clusters 0 and 1, print the cluster and its new centroid with both coordinates rounded to 2, like `0 (1.5, 1.5)`.",
+              starter: py`
+points = [(2, 1), (1, 2), (6, 5), (5, 6), (6, 6)]
+labels = [0, 0, 1, 1, 1]
+
+# for cluster in (0, 1): ...
+`,
+              solution: py`
+points = [(2, 1), (1, 2), (6, 5), (5, 6), (6, 6)]
+labels = [0, 0, 1, 1, 1]
+
+for cluster in (0, 1):
+    members = [p for p, label in zip(points, labels) if label == cluster]
+    x = sum(p[0] for p in members) / len(members)
+    y = sum(p[1] for p in members) / len(members)
+    print(cluster, (round(x, 2), round(y, 2)))`,
+              test: py`assert __rerun__(labels=[0, 1, 1, 1, 1]).split("\n")[0] == "0 (2.0, 1.0)", "Average the points of each cluster"`,
+            },
+            {
+              title: "Cluster the seeds",
+              prompt: "Cluster the kernels on `perimeter` and `asymmetry` only (the course's first try) with `KMeans(n_clusters=3, n_init=10, random_state=0)` as `kmeans`, then print how many kernels landed in each cluster with `np.bincount(kmeans.labels_)`.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+# kmeans = ...
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+kmeans = KMeans(n_clusters=3, n_init=10, random_state=0).fit(df[["perimeter", "asymmetry"]])
+print(np.bincount(kmeans.labels_))`,
+              test: all(
+                CHECK.model("kmeans", "KMeans"),
+                py`assert kmeans.n_features_in_ == 2, "Cluster on perimeter and asymmetry only"`,
+              ),
+            },
+          ],
+          intermediate: [
+            {
+              title: "Clusters vs varieties",
+              prompt: "The course compares the clusters with the true classes. Print `pd.crosstab(kmeans.labels_, df['class'])`: clusters as rows, varieties as columns. Each cluster should be mostly one variety.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+kmeans = KMeans(n_clusters=3, n_init=10, random_state=0).fit(df[["perimeter", "asymmetry"]])
+
+# Print the crosstab
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+kmeans = KMeans(n_clusters=3, n_init=10, random_state=0).fit(df[["perimeter", "asymmetry"]])
+
+print(pd.crosstab(kmeans.labels_, df["class"]))`,
+              test: CHECK.uses("crosstab", "Use pd.crosstab"),
+            },
+            {
+              title: "Two features or seven?",
+              prompt: "Score a clustering by adding up each cluster's most common variety count (`crosstab.max(axis=1).sum()`) and dividing by the number of kernels. Print `two features` and `all features` lines with the scores for perimeter + asymmetry and for all seven features (`cols`), rounded to 3.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+# Score clustering on two features, then on all seven
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+for name, features in (("two features", ["perimeter", "asymmetry"]), ("all features", cols)):
+    kmeans = KMeans(n_clusters=3, n_init=10, random_state=0).fit(df[features])
+    table = pd.crosstab(kmeans.labels_, df["class"])
+    print(name, round(table.max(axis=1).sum() / len(df), 3))`,
+              test: CHECK.uses("crosstab", "Use pd.crosstab"),
+            },
+            {
+              title: "The elbow method",
+              prompt: "Without labels, how do you choose k? Fit KMeans (`n_init=10, random_state=0`) on all seven features for k = 1 to 6 and print each k with its `inertia_` (the sum of squared distances to the centroids) rounded to 1. Look for the elbow where it stops dropping fast.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+# for k in range(1, 7): ...
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+for k in range(1, 7):
+    kmeans = KMeans(n_clusters=k, n_init=10, random_state=0).fit(df[cols])
+    print(k, round(kmeans.inertia_, 1))`,
+              test: CHECK.uses("inertia_", "Print each model's inertia_"),
+            },
+          ],
+          advanced: [
+            {
+              title: "K-means from scratch",
+              prompt: "Implement k-means on `X = df[['perimeter', 'asymmetry']].values`. Start the centroids at rows 0, 70 and 140 (`X[[0, 70, 140]]`), then repeat 10 times: assign every point to its nearest centroid, and move each centroid to the mean of its points. Print the final centroids rounded to 2, then `np.bincount` of the assignments.",
+              starter: py`${SEEDS_SETUP}
+X = df[["perimeter", "asymmetry"]].values
+centroids = X[[0, 70, 140]]
+
+# for step in range(10): ...
+`,
+              solution: py`${SEEDS_SETUP}
+X = df[["perimeter", "asymmetry"]].values
+centroids = X[[0, 70, 140]]
+
+for step in range(10):
+    distances = np.linalg.norm(X[:, None, :] - centroids[None, :, :], axis=2)
+    assignments = distances.argmin(axis=1)
+    centroids = np.array([X[assignments == k].mean(axis=0) for k in range(3)])
+print(centroids.round(2))
+print(np.bincount(assignments))`,
+              test: CHECK.avoids("KMeans", "Write the loop yourself, without KMeans"),
+            },
+            {
+              title: "Name the clusters",
+              prompt: "Cluster all seven features (`n_init=10, random_state=0`). Map each cluster to its most common variety with the crosstab's `idxmax(axis=1)`, then use `names` to print a dict `{cluster: variety name}`. Finally print the share of kernels whose cluster's variety matches their `class`, rounded to 3.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+names = {1: "Kama", 2: "Rosa", 3: "Canadian"}
+
+# kmeans = ...
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+
+names = {1: "Kama", 2: "Rosa", 3: "Canadian"}
+
+kmeans = KMeans(n_clusters=3, n_init=10, random_state=0).fit(df[cols])
+mapping = pd.crosstab(kmeans.labels_, df["class"]).idxmax(axis=1)
+print({int(cluster): names[variety] for cluster, variety in mapping.items()})
+predicted = mapping.loc[kmeans.labels_].values
+print(round((predicted == df["class"].values).mean(), 3))`,
+              test: CHECK.uses("idxmax", "Map each cluster with idxmax"),
+            },
+            {
+              title: "Scale before clustering?",
+              prompt: "K-means measures distances, so big-valued features like area dominate. Score the 7-feature clustering (majority-variety share, as before) on the raw features and on `StandardScaler().fit_transform(df[cols])`. Print `raw` and `scaled` lines with each score rounded to 3.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler
+
+# Score raw and scaled clustering
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler
+
+for name, X in (("raw", df[cols].values), ("scaled", StandardScaler().fit_transform(df[cols]))):
+    kmeans = KMeans(n_clusters=3, n_init=10, random_state=0).fit(X)
+    table = pd.crosstab(kmeans.labels_, df["class"])
+    print(name, round(table.max(axis=1).sum() / len(df), 3))`,
+              test: CHECK.uses("StandardScaler()", "Scale the features with StandardScaler"),
+            },
+          ],
+        },
+      },
+      {
+        id: "pca",
+        title: "Principal component analysis",
+        points: [
+          "PCA reduces the number of dimensions. It finds the directions (principal components) along which the data varies most, and projects every point onto them.",
+          "The first component captures the most variance; each next one captures the most of what's left, at right angles to the ones before. Keeping the projection error small is the same as keeping the variance large.",
+          "`PCA(n_components=2).fit_transform(X)` turns the 210 × 7 seeds data into 210 × 2, small enough to plot, cluster or feed to a model.",
+          "`explained_variance_ratio_` says how much of the variance each component keeps.",
+          "The course clusters the two PCA dimensions with k-means and finds the three wheat varieties without any labels: the gist of unsupervised learning.",
+        ],
+        practice: {
+          beginner: [
+            {
+              title: "Down to two dimensions",
+              prompt: "Fit `PCA(n_components=2)` as `pca` on the seven features (`X = df[cols].values`) and store `pca.fit_transform(X)` in `transformed_x`. Print `X.shape`, then `transformed_x.shape`.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+X = df[cols].values
+
+# pca = ..., transformed_x = ...
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+X = df[cols].values
+
+pca = PCA(n_components=2)
+transformed_x = pca.fit_transform(X)
+print(X.shape)
+print(transformed_x.shape)`,
+              test: py`assert transformed_x.shape == (210, 2), "transformed_x should be 210 x 2"`,
+            },
+            {
+              title: "Explained variance",
+              prompt: "Print `pca.explained_variance_ratio_` rounded to 3, then their sum rounded to 3: the share of the variance two dimensions keep.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+pca = PCA(n_components=2)
+transformed_x = pca.fit_transform(df[cols].values)
+
+# Print the ratios, then their sum
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+pca = PCA(n_components=2)
+transformed_x = pca.fit_transform(df[cols].values)
+
+print(pca.explained_variance_ratio_.round(3))
+print(round(pca.explained_variance_ratio_.sum(), 3))`,
+              test: CHECK.uses("explained_variance_ratio_", "Use pca.explained_variance_ratio_"),
+            },
+            {
+              title: "The first five points",
+              prompt: "Each kernel is now a 2-D point. Print the first five rows of `transformed_x` rounded to 2, as the course does.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+pca = PCA(n_components=2)
+transformed_x = pca.fit_transform(df[cols].values)
+
+# Print the first five rows
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+pca = PCA(n_components=2)
+transformed_x = pca.fit_transform(df[cols].values)
+
+print(transformed_x[:5].round(2))`,
+              test: CHECK.uses("transformed_x", "Print rows of transformed_x"),
+            },
+          ],
+          intermediate: [
+            {
+              title: "How many components?",
+              prompt: "Fit `PCA()` with all seven components and print the running total of `explained_variance_ratio_` (`np.cumsum`) rounded to 3. Then print the smallest number of components that keeps at least 95% of the variance.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+# pca = PCA().fit(df[cols].values)
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+pca = PCA().fit(df[cols].values)
+cumulative = np.cumsum(pca.explained_variance_ratio_)
+print(cumulative.round(3))
+print(int(np.argmax(cumulative >= 0.95)) + 1)`,
+              test: CHECK.uses("cumsum", "Use np.cumsum"),
+            },
+            {
+              title: "A PCA DataFrame",
+              prompt: "Like the course's 'truth' DataFrame, put the two PCA dimensions next to the true class: `pd.DataFrame(np.hstack((transformed_x, df['class'].values.reshape(-1, 1))), columns=['pca1', 'pca2', 'class'])`. Store it as `pca_df` and print `pca_df.head().round(2)`.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+transformed_x = PCA(n_components=2).fit_transform(df[cols].values)
+
+# pca_df = ...
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+transformed_x = PCA(n_components=2).fit_transform(df[cols].values)
+
+data = np.hstack((transformed_x, df["class"].values.reshape(-1, 1)))
+pca_df = pd.DataFrame(data, columns=["pca1", "pca2", "class"])
+print(pca_df.head().round(2))`,
+              test: py`assert list(pca_df.columns) == ["pca1", "pca2", "class"] and len(pca_df) == 210, "pca_df should have pca1, pca2 and class for all 210 kernels"`,
+            },
+            {
+              title: "Cluster in two dimensions",
+              prompt: "Run `KMeans(n_clusters=3, n_init=10, random_state=0)` on `transformed_x` and print the crosstab of its labels against `df['class']`.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+from sklearn.cluster import KMeans
+
+transformed_x = PCA(n_components=2).fit_transform(df[cols].values)
+
+# kmeans = ...
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+from sklearn.cluster import KMeans
+
+transformed_x = PCA(n_components=2).fit_transform(df[cols].values)
+
+kmeans = KMeans(n_clusters=3, n_init=10, random_state=0).fit(transformed_x)
+print(pd.crosstab(kmeans.labels_, df["class"]))`,
+              test: py`assert kmeans.n_features_in_ == 2, "Cluster the two PCA dimensions"`,
+            },
+          ],
+          advanced: [
+            {
+              title: "PCA by hand",
+              prompt: "Centre `X` (subtract each column's mean), compute its covariance matrix with `np.cov(Xc, rowvar=False)`, and get the eigenvalues with `np.linalg.eigvalsh`. Print the two largest eigenvalues divided by the sum of all of them, rounded to 3: the same as `explained_variance_ratio_`.",
+              starter: py`${SEEDS_SETUP}
+X = df[cols].values
+
+# Xc = ...
+`,
+              solution: py`${SEEDS_SETUP}
+X = df[cols].values
+
+Xc = X - X.mean(axis=0)
+eigenvalues = np.linalg.eigvalsh(np.cov(Xc, rowvar=False))
+largest = np.sort(eigenvalues)[::-1][:2]
+print((largest / eigenvalues.sum()).round(3))`,
+              test: CHECK.avoids("PCA(", "Compute it with NumPy, without PCA"),
+            },
+            {
+              title: "Compress and restore",
+              prompt: "PCA can map points back with `inverse_transform`, losing what the dropped components held. For 2 and 4 components, fit PCA, transform, restore, and print the number of components with the mean squared reconstruction error rounded to 4.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+X = df[cols].values
+
+# for n in (2, 4): ...
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+
+X = df[cols].values
+
+for n in (2, 4):
+    pca = PCA(n_components=n)
+    restored = pca.inverse_transform(pca.fit_transform(X))
+    print(n, round(np.mean((X - restored) ** 2), 4))`,
+              test: CHECK.uses("inverse_transform", "Restore the points with inverse_transform"),
+            },
+            {
+              title: "Scale before PCA?",
+              prompt: "Area has by far the largest variance, so unscaled PCA is mostly area. Print the first component's loadings (`pca.components_[0]`) rounded to 2 for the raw features, then for `StandardScaler().fit_transform(df[cols])`.",
+              starter: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
+
+# Print the first component for raw, then scaled, features
+`,
+              solution: py`${SEEDS_SETUP}
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
+
+raw = PCA(n_components=2).fit(df[cols].values)
+print(raw.components_[0].round(2))
+scaled = PCA(n_components=2).fit(StandardScaler().fit_transform(df[cols]))
+print(scaled.components_[0].round(2))`,
+              test: CHECK.uses("components_", "Print pca.components_[0]"),
+            },
+          ],
+        },
+      },
+    ],
+  },
+];
+
+// `upcoming` lists the course's topics not covered yet, in the course's order.
+export const COURSES = [
+  {
+    id: "python-for-ai",
+    title: "Python for AI",
+    provider: "Datalumina",
+    url: "https://python.datalumina.com/",
+    sections: PYTHON_SECTIONS,
+    upcoming: ["Essential tools"],
+  },
+  {
+    id: "ml-for-everybody",
+    title: "Machine Learning for Everybody",
+    provider: "freeCodeCamp (Kylie Ying)",
+    url: "https://www.youtube.com/watch?v=i_LwzRVP7bg",
+    sections: ML_SECTIONS,
+    upcoming: [],
+  },
+];
+
+export const SECTIONS = COURSES.flatMap((course) => course.sections);

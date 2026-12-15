@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { COURSE, LOG, SECTIONS, UPCOMING } from "../../data/aiJourney";
+import { COURSES, LOG, SECTIONS } from "../../data/aiJourney";
 import { runPythonScript } from "../../lib/pyRunner";
 import {
   LEVELS,
@@ -24,6 +24,8 @@ const SCRATCHPAD_CODE = '# Try anything here, then press Run (or Ctrl+Enter)\npr
 const CONCEPTS = SECTIONS.flatMap((s) => s.concepts.map((c) => ({ ...c, section: s.title })));
 const PRACTICE = CONCEPTS.filter((c) => c.practice);
 const TOTAL_QUESTIONS = PRACTICE.reduce((n, c) => n + conceptStats(c, {}).total, 0);
+// Lists of sections show the course's name above its first section.
+const COURSE_STARTING_AT = new Map(COURSES.map((course) => [course.sections[0].id, course]));
 
 // Backtick-quoted spans in curriculum text render as inline code.
 function Rich({ text }) {
@@ -206,14 +208,18 @@ export default function AIJourneyPage() {
           </div>
           <aside className="aj-card aj-now">
             <p className="aj-eyebrow">Now studying</p>
-            <h2>{COURSE.title}</h2>
-            <p className="aj-muted">
-              by {COURSE.provider} · <a href={COURSE.url} target="_blank" rel="noreferrer">course site ↗</a>
-            </p>
-            <ol className="aj-roadmap" aria-label="Course roadmap">
-              {SECTIONS.map((s) => <li key={s.id} className="is-done">{s.title}</li>)}
-              {UPCOMING.map((title) => <li key={title}>{title}</li>)}
-            </ol>
+            {COURSES.map((course) => (
+              <div key={course.id}>
+                <h2>{course.title}</h2>
+                <p className="aj-muted">
+                  by {course.provider} · <a href={course.url} target="_blank" rel="noreferrer">course ↗</a>
+                </p>
+                <ol className="aj-roadmap" aria-label={`${course.title} roadmap`}>
+                  {course.sections.map((s) => <li key={s.id} className="is-done">{s.title}</li>)}
+                  {course.upcoming.map((title) => <li key={title}>{title}</li>)}
+                </ol>
+              </div>
+            ))}
             <p className="aj-eyebrow">Journey log</p>
             <ul className="aj-log">
               {LOG.map((entry) => (
@@ -263,6 +269,9 @@ export default function AIJourneyPage() {
             const total = practice.reduce((n, c) => n + conceptStats(c, {}).total, 0);
             return (
               <section key={section.id} className="aj-dash-section" aria-labelledby={`aj-sec-${section.id}`}>
+                {COURSE_STARTING_AT.has(section.id) && (
+                  <p className="aj-eyebrow aj-course-label">{COURSE_STARTING_AT.get(section.id).title}</p>
+                )}
                 <div className="aj-dash-head">
                   <h2 id={`aj-sec-${section.id}`}>{section.title}</h2>
                   <span className="aj-muted">{total ? `${passed}/${total} passed` : "Reading"}</span>
@@ -310,6 +319,7 @@ export default function AIJourneyPage() {
             <button type="button" className="aj-link aj-nav-back" onClick={openDashboard}>← Dashboard</button>
             {SECTIONS.map((s) => (
               <div key={s.id}>
+                {COURSE_STARTING_AT.has(s.id) && <p className="aj-eyebrow">{COURSE_STARTING_AT.get(s.id).title}</p>}
                 <p className="aj-nav-section">{s.title}</p>
                 <ul>
                   {s.concepts.map((c) => {
